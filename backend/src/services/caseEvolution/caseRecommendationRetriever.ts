@@ -58,6 +58,7 @@ export interface CaseRetrieverDeps {
   library: CaseLibrary;
   ragStore: RagStore;
   scope?: KnowledgeScope;
+  allowsCase?: (node: CaseNode) => boolean;
 }
 
 type RankedCase = {
@@ -118,6 +119,7 @@ export function createCaseRetriever(deps: CaseRetrieverDeps): { retrieve(query: 
       const ranked: RankedCase[] = [];
       for (const caseNode of cases) {
         if (!matchesStructuredQuery(caseNode, query)) continue;
+        if (deps.allowsCase && !deps.allowsCase(caseNode)) continue;
         const evaluation = evaluateCaseNode(caseNode, query.evidenceSignatures);
         ranked.push({
           caseNode,

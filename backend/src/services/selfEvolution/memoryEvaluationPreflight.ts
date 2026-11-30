@@ -25,7 +25,7 @@ import {normalizeEvaluationBudgetLimits, type EvaluationBudgetLimitsV1} from './
 import {prepareMemoryEvaluation, type MemoryEvaluationSpecV1} from './memoryEvaluation';
 import {verifyMemoryEvaluationBootstrap} from './memoryEvaluationBootstrap';
 import {readAuthoritativeMemoryCatalog, type AuthoritativeMemorySource, type MemoryEvaluationCategory} from './memoryEvaluationCorpus';
-import {readPersistedRunManifestByRunId} from './runManifestStore';
+import {readPersistedRunManifestByRunId, withPersistedRunManifestReader} from './runManifestStore';
 
 export interface MemoryEvaluationPreflightInput {
   bootstrapReceipt: unknown;
@@ -274,22 +274,24 @@ export async function preflightMemoryEvaluation(
     requireCondition(entries.length > 0);
     const snapshot = openSqliteReadSnapshot(paths.SMARTPERFETTO_ENTERPRISE_DB_PATH);
     try {
-      const runHashes = new Map<string, string>();
-      for (const entry of entries) {
-        requireCondition(entry.sourceRunIds.length > 0 && entry.sourceTraceHashes.length > 0
-          && entry.sourceTraceHashes.every(hash => allowed.has(hash) && !evaluation.has(hash)));
-        for (const runId of entry.sourceRunIds) {
-          if (!runHashes.has(runId)) {
-            const manifest = readPersistedRunManifestByRunId(deps.scope, runId, sourcePath);
-            requireCondition(manifest);
-            requirePublicCompletedSource(manifest, snapshot?.database);
-            const identity = manifest.capabilityManifest?.resolution;
-            requireCondition(identity?.status === 'ready' && allowed.has(identity.traceFingerprintSha256));
-            runHashes.set(runId, identity.traceFingerprintSha256);
+      withPersistedRunManifestReader(deps.scope, readManifest => {
+        const runHashes = new Map<string, string>();
+        for (const entry of entries) {
+          requireCondition(entry.sourceRunIds.length > 0 && entry.sourceTraceHashes.length > 0
+            && entry.sourceTraceHashes.every(hash => allowed.has(hash) && !evaluation.has(hash)));
+          for (const runId of entry.sourceRunIds) {
+            if (!runHashes.has(runId)) {
+              const manifest = readManifest(runId);
+              requireCondition(manifest);
+              requirePublicCompletedSource(manifest, snapshot?.database);
+              const identity = manifest.capabilityManifest?.resolution;
+              requireCondition(identity?.status === 'ready' && allowed.has(identity.traceFingerprintSha256));
+              runHashes.set(runId, identity.traceFingerprintSha256);
+            }
+            requireCondition(entry.sourceTraceHashes.includes(runHashes.get(runId)!));
           }
-          requireCondition(entry.sourceTraceHashes.includes(runHashes.get(runId)!));
         }
-      }
+      }, sourcePath);
     } finally { try { snapshot?.database.close(); } finally { snapshot?.cleanup(); } }
     return entries;
   });

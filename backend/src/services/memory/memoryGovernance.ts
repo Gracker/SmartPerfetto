@@ -60,9 +60,10 @@ function markerPath(scope?: KnowledgeScope): string {return resolveMemoryAuthori
 function coldAuthority(scope?: KnowledgeScope): string {
   return createHash('sha256').update(memoryGovernancePath(process.env, scope)).digest('hex');
 }
-function validRef(value: MemoryReference): boolean {
+export const MAX_MEMORY_SOURCE_RUN_IDS = 256;
+export function isMemoryReferenceValid(value: MemoryReference): boolean {
   return kinds.includes(value.kind) && typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 512 &&
-    (!value.sourceRunIds || (Array.isArray(value.sourceRunIds) && value.sourceRunIds.length <= 256 &&
+    (!value.sourceRunIds || (Array.isArray(value.sourceRunIds) && value.sourceRunIds.length <= MAX_MEMORY_SOURCE_RUN_IDS &&
       value.sourceRunIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 512)));
 }
 function readMarker(scope?: KnowledgeScope): Marker | undefined {
@@ -86,7 +87,7 @@ function readJournal(scope?: KnowledgeScope): Journal {
   const owner = scopeOf(scope);
   if (value?.version !== 1 || value.authorityId !== marker.authorityId || !Array.isArray(value.withdrawals) ||
     (marker.state === 'initializing' && value.withdrawals.length > 0) || value.withdrawals.some(row =>
-      !row || !validRef(row) || row.tenantId !== owner.tenantId || row.workspaceId !== owner.workspaceId || !row.actor ||
+      !row || !isMemoryReferenceValid(row) || row.tenantId !== owner.tenantId || row.workspaceId !== owner.workspaceId || !row.actor ||
       !Number.isSafeInteger(row.revision) || row.revision < 1 || !Number.isFinite(row.withdrawnAt))) {
     throw new Error('memory_withdrawal_journal_invalid');
   }
@@ -127,7 +128,7 @@ export function isMemoryAuthorityCurrent(stamp: MemoryAuthority | undefined, sco
 /** Only the product note loader issues this nonserializable provenance. It is not instruction authority. */
 export function productSkillNoteReference(id: string): MemoryReference {
   const ref: MemoryReference = {kind: 'skill_note', id};
-  if (!validRef(ref)) throw new Error('memory_reference_invalid');
+  if (!isMemoryReferenceValid(ref)) throw new Error('memory_reference_invalid');
   productSkillNoteRefs.add(ref);
   return ref;
 }
@@ -142,7 +143,7 @@ function allowed(ref: MemoryReference, journal: Journal): boolean {
 export function memoryAvailabilityCheck(scope?: KnowledgeScope): (ref: MemoryReference) => boolean {
   const journal = readJournal(scope);
   return ref => {
-    if (!validRef(ref)) throw new Error('memory_reference_invalid');
+    if (!isMemoryReferenceValid(ref)) throw new Error('memory_reference_invalid');
     return allowed(ref, journal);
   };
 }
@@ -151,12 +152,12 @@ export function isMemoryAvailable(ref: MemoryReference, scope?: KnowledgeScope):
 }
 function withdraw(input: MemoryReference & {actor: string; scopeWide?: boolean}, scope?: KnowledgeScope,
   resolveSources?: () => readonly string[]): MemoryWithdrawal {
-  if (!validRef(input) || !input.actor.trim()) throw new Error('memory_withdrawal_invalid');
+  if (!isMemoryReferenceValid(input) || !input.actor.trim()) throw new Error('memory_withdrawal_invalid');
   const owner = scopeOf(scope);
   return withFilesystemRegistryLock(markerPath(owner), 'memory_withdrawal_busy', () => {
     const journal = initialize(owner);
     const sources = [...new Set([...(input.sourceRunIds ?? []), ...(resolveSources?.() ?? [])])].sort();
-    if (!validRef({...input, sourceRunIds: sources})) throw new Error('memory_reference_invalid');
+    if (!isMemoryReferenceValid({...input, sourceRunIds: sources})) throw new Error('memory_reference_invalid');
     const prior = journal.withdrawals.find(row => Boolean(row.scopeWide) === Boolean(input.scopeWide) && row.kind === input.kind && row.id === input.id &&
       sources.every(id => row.sourceRunIds?.includes(id)));
     if (prior) return prior;

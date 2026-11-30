@@ -5,6 +5,7 @@
 import {isRecordedRuntimeKind} from '../../agentRuntime/runtimeKinds';
 import type {
   EvalCaseV1,
+  EvalMeasuredClaimScoreV1,
   EvalPinnedEnvironmentV1,
   EvalScoreV1,
   FeedbackDimension,
@@ -342,11 +343,21 @@ export function parseEvalScore(value: unknown): EvalScoreV1 {
     'eval_score_l0_unknown_field',
   );
   const l1 = record(score.l1, 'eval_score_l1_invalid');
-  exactKeys(
-    l1,
-    ['claimVerifiedRatio', 'unsupportedClaims', 'evidenceAnchors'],
-    'eval_score_l1_unknown_field',
-  );
+  let claimScore: EvalScoreV1['l1'];
+  if ('status' in l1) {
+    exactKeys(l1, ['status', 'reason'], 'eval_score_l1_unknown_field');
+    if (l1.status !== 'not_measured' || l1.reason !== 'no_structured_claims') {
+      throw new Error('eval_score_l1_measurement_invalid');
+    }
+    claimScore = {status: 'not_measured', reason: 'no_structured_claims'};
+  } else {
+    exactKeys(l1, ['claimVerifiedRatio', 'unsupportedClaims', 'evidenceAnchors'], 'eval_score_l1_unknown_field');
+    claimScore = {
+      claimVerifiedRatio: boundedRatio(l1.claimVerifiedRatio, 'eval_score_l1_claim_ratio_invalid'),
+      unsupportedClaims: nonnegativeInteger(l1.unsupportedClaims, 'eval_score_l1_unsupported_claims_invalid'),
+      evidenceAnchors: nonnegativeInteger(l1.evidenceAnchors, 'eval_score_l1_evidence_anchors_invalid'),
+    };
+  }
   const l3 = record(score.l3, 'eval_score_l3_invalid');
   exactKeys(
     l3,
@@ -482,20 +493,7 @@ export function parseEvalScore(value: unknown): EvalScoreV1 {
         'eval_score_l0_skill_crash_free_invalid',
       ),
     },
-    l1: {
-      claimVerifiedRatio: boundedRatio(
-        l1.claimVerifiedRatio,
-        'eval_score_l1_claim_ratio_invalid',
-      ),
-      unsupportedClaims: nonnegativeInteger(
-        l1.unsupportedClaims,
-        'eval_score_l1_unsupported_claims_invalid',
-      ),
-      evidenceAnchors: nonnegativeInteger(
-        l1.evidenceAnchors,
-        'eval_score_l1_evidence_anchors_invalid',
-      ),
-    },
+    l1: claimScore,
     ...(l2 ? {l2} : {}),
     l3: {
       turns: nonnegativeInteger(l3.turns, 'eval_score_l3_turns_invalid'),
@@ -517,6 +515,17 @@ export function parseEvalScore(value: unknown): EvalScoreV1 {
       ),
     },
   } satisfies EvalScoreV1);
+}
+
+/** Only parsed measured scores may participate in quality comparisons or proposal admission. */
+export function hasMeasuredEvalClaims(score: EvalScoreV1): score is EvalScoreV1 & {l1: EvalMeasuredClaimScoreV1} {
+  const value = score.l1;
+  return !!value && typeof value === 'object' && !('status' in value)
+    && Object.keys(value).length === 3
+    && ['claimVerifiedRatio', 'unsupportedClaims', 'evidenceAnchors'].every(key => Object.prototype.hasOwnProperty.call(value, key))
+    && Number.isFinite(value.claimVerifiedRatio) && value.claimVerifiedRatio >= 0 && value.claimVerifiedRatio <= 1
+    && Number.isSafeInteger(value.unsupportedClaims) && value.unsupportedClaims >= 0
+    && Number.isSafeInteger(value.evidenceAnchors) && value.evidenceAnchors >= 0;
 }
 
 export function semanticEvalCaseFingerprint(value: EvalCaseV1): string {

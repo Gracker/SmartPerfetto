@@ -150,7 +150,9 @@ export async function runMemoryEvaluation(input: MemoryEvaluationPlanV1, deps: R
   assertCorpus();
   const registry = await buildEffectiveRuntimeRegistrySnapshot({scope: plan.scope});
   if (registry.overlayGeneration !== plan.pinned.overlayGeneration) throw new Error('memory_evaluation_registry_drift');
-  const results: Array<{arm: 'current' | 'candidate'; replay: ReplayRunResult; treatmentExposureCount: number; observations: unknown[]}> = [];
+  const results: Array<{arm: 'current' | 'candidate'; replay: ReplayRunResult; treatmentExposureCount: number | null; observations: unknown[]}> = [];
+  const reasons: string[] = [];
+  let missingExposureProof = false;
   for (const arm of ['current', 'candidate'] as const) {
     assertCorpus();
     const artifact = createEvaluationTreatmentArtifact({artifactId: `memory:${plan.contentHash}:${arm}`,
@@ -184,19 +186,28 @@ export async function runMemoryEvaluation(input: MemoryEvaluationPlanV1, deps: R
           treatmentArtifactContentHash: artifact.contentHash, materializedInputHash: variant.materializedInputHash,
           fullTreatmentContractHash}});
       assertCorpus();
-      let treatmentExposureCount = 0;
+      let treatmentExposureCount: number | null = 0;
       const observations = await Promise.all(replay.tasks.map(async task => {
         const published = task.resultRef ? await service.publisher.loadPublished({scope: plan.scope, resultRef: task.resultRef}) : undefined;
         const treatmentKeys = new Set(plan.memories.map(item => key(item.ref)));
         const memoryExposureCount = published?.roleProof.exposureReceipt.observed
-          .filter(ref => treatmentKeys.has(key(ref))).length ?? 0;
-        if (task.role === 'candidate') treatmentExposureCount += memoryExposureCount;
-        return {caseId: task.caseId, memoryExposureCount, split: plan.cases.find(item => item.caseId === task.caseId)!.split,
+          .filter(ref => treatmentKeys.has(key(ref))).length ?? null;
+        return {caseId: task.caseId, memoryExposureCount, exposureStatus: published ? 'observed' : 'not_available',
+          split: plan.cases.find(item => item.caseId === task.caseId)!.split,
           arm: task.role === 'baseline' ? 'off' : arm, state: task.state, reason: task.inconclusiveReason,
-          usage: task.usage, correctness: published?.score.golden ?? {status: 'not_measured'},
+          usage: task.usage, score: published?.score, correctness: published?.score.golden ?? {status: 'not_measured'},
           exposure: published?.roleProof.exposureReceipt,
           comparison: replay.comparisons[task.caseId]};
       }));
+      for (const observation of observations) {
+        if (observation.reason) reasons.push(observation.reason);
+        else if (observation.state !== 'completed') reasons.push('memory_evaluation_task_not_completed');
+        if (observation.memoryExposureCount === null) missingExposureProof = true;
+        if (observation.arm !== 'off') {
+          treatmentExposureCount = treatmentExposureCount === null || observation.memoryExposureCount === null
+            ? null : treatmentExposureCount + observation.memoryExposureCount;
+        }
+      }
       results.push({arm, replay, treatmentExposureCount, observations});
     } finally { service.close(); }
   }
@@ -206,12 +217,16 @@ export async function runMemoryEvaluation(input: MemoryEvaluationPlanV1, deps: R
     registry: proof.commonBaseRegistryContentHash, ambient: proof.ambientObservedHash,
   })));
   const allPairsAttested = attestations.length === plan.cases.length * 2;
+  if (missingExposureProof) reasons.push('memory_evaluation_exposure_not_available');
+  if (!allPairsAttested) reasons.push('memory_evaluation_pair_attestation_missing');
+  if (commonEnvironments.size > 1) reasons.push('memory_evaluation_cross_pair_environment_drift');
+  if (results[0].treatmentExposureCount === 0) reasons.push('memory_evaluation_current_exposure_missing');
+  const uniqueReasons = [...new Set(reasons)];
   return {schemaVersion: 1, planHash: plan.contentHash, corpusHash: plan.corpusHash,
     evidenceKind: 'production_paired_replay',
-    status: allPairsAttested && commonEnvironments.size === 1 && results[0].treatmentExposureCount > 0 ? 'paired' : 'inconclusive',
-    ...(results[0].treatmentExposureCount === 0 ? {reason: 'memory_evaluation_current_exposure_missing'} : {}),
+    status: uniqueReasons.length === 0 ? 'paired' : 'inconclusive',
+    ...(uniqueReasons.length ? {reason: uniqueReasons[0], reasons: uniqueReasons} : {}),
     treatmentExposureCounts: Object.fromEntries(results.map(result => [result.arm, result.treatmentExposureCount])),
-    ...(commonEnvironments.size > 1 ? {reason: 'memory_evaluation_cross_pair_environment_drift'} : {}),
     results,
     // No text judge and no causal improvement verdict from operational success alone.
     conclusion: 'inspect_paired_results_and_ground_truth_coverage'};

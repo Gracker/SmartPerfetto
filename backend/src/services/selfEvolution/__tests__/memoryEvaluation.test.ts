@@ -133,3 +133,52 @@ it('keeps a zero-exposure current arm inconclusive even when both replay pairs a
   expect(result.reason).toBe('memory_evaluation_current_exposure_missing');
   expect(result.treatmentExposureCounts).toEqual({current: 0, candidate: 0});
 });
+
+it('keeps the actual task failure and marks unavailable exposure instead of reporting observed zero', async () => {
+  const plan = prepareMemoryEvaluation(spec());
+  jest.mocked(buildEffectiveRuntimeRegistrySnapshot).mockResolvedValue({overlayGeneration: plan.pinned.overlayGeneration,
+    skillRegistry: {registryFingerprint: 'c'.repeat(64)}, strategyRegistry: {registryFingerprint: 'd'.repeat(64)}} as never);
+  jest.mocked(createEvaluationReplayService).mockImplementation(() => ({close: () => undefined,
+    runner: {run: async () => ({attestations: {}, comparisons: {}, tasks: plan.cases.flatMap(item =>
+      ['baseline', 'candidate'].map(role => ({caseId: item.caseId, role, state: 'inconclusive',
+        inconclusiveReason: 'budget_exceeded:tokens', usage: {tokens: 100}})))})},
+    publisher: {loadPublished: async () => {throw new Error('no_result_to_load');}}} as never));
+  const result = await runMemoryEvaluation(plan, {persistence: {persistence: 'available'},
+    evalCaseStore: {getCase: (_scope: unknown, id: string) => plan.cases.find(item => item.caseId === id)}} as never);
+  expect(result.status).toBe('inconclusive');
+  expect(result.reason).toBe('budget_exceeded:tokens');
+  expect(result.reasons).toEqual(['budget_exceeded:tokens', 'memory_evaluation_exposure_not_available',
+    'memory_evaluation_pair_attestation_missing']);
+  expect(result.treatmentExposureCounts).toEqual({current: null, candidate: null});
+  expect(result.results[0].observations).toEqual(expect.arrayContaining([expect.objectContaining({
+    memoryExposureCount: null, exposureStatus: 'not_available', reason: 'budget_exceeded:tokens',
+  })]));
+});
+
+it('reports an operationally paired experiment while leaving claim and answer quality unmeasured', async () => {
+  const plan = prepareMemoryEvaluation(spec());
+  jest.mocked(buildEffectiveRuntimeRegistrySnapshot).mockResolvedValue({overlayGeneration: plan.pinned.overlayGeneration,
+    skillRegistry: {registryFingerprint: 'c'.repeat(64)}, strategyRegistry: {registryFingerprint: 'd'.repeat(64)}} as never);
+  const proof = {commonPinnedFingerprint: 'a', commonProviderSnapshotHash: 'b', commonBaseRegistryContentHash: 'c', ambientObservedHash: 'd'};
+  const l1 = {status: 'not_measured', reason: 'no_structured_claims'};
+  let comparison = 0;
+  jest.mocked(createEvaluationReplayService).mockImplementation(() => {
+    const current = comparison++ === 0;
+    return {close: () => undefined,
+      runner: {run: async () => ({attestations: Object.fromEntries(plan.cases.map(item => [item.caseId, proof])),
+        comparisons: Object.fromEntries(plan.cases.map(item => [item.caseId, {status: 'inconclusive', reason: 'claim_correctness_not_measured'}])),
+        tasks: plan.cases.flatMap(item => ['baseline', 'candidate'].map(role => ({
+          caseId: item.caseId, role, state: 'completed', resultRef: role, usage: {tokens: 10}})))})},
+      publisher: {loadPublished: async ({resultRef}: {resultRef: string}) => ({score: {l1},
+        roleProof: {exposureReceipt: {observed: current && resultRef === 'candidate' ? [ref] : []}}})}} as never;
+  });
+  const result = await runMemoryEvaluation(plan, {persistence: {persistence: 'available'},
+    evalCaseStore: {getCase: (_scope: unknown, id: string) => plan.cases.find(item => item.caseId === id)}} as never);
+  expect(result.status).toBe('paired');
+  expect(result.reason).toBeUndefined();
+  expect(result.treatmentExposureCounts).toEqual({current: 2, candidate: 0});
+  expect(result.results[0].observations).toEqual(expect.arrayContaining([expect.objectContaining({
+    exposureStatus: 'observed', score: {l1}, correctness: {status: 'not_measured'},
+    comparison: {status: 'inconclusive', reason: 'claim_correctness_not_measured'},
+  })]));
+});

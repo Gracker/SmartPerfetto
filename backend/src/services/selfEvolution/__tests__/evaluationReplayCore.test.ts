@@ -11,6 +11,7 @@ import type {
 } from '../../../types/selfEvolution';
 import type {ClaimVerificationResult} from '../../../types/claimVerification';
 import {canonicalContentHash} from '../canonicalJson';
+import {runPreparedAnalysisClaimVerification} from '../../evidence/analysisRelationPreparation';
 import {
   assertEvaluationExposureMatchesContract,
   commitEvaluationExposureSince,
@@ -346,6 +347,28 @@ describe('evaluation replay core', () => {
       evidenceAnchors: 1,
     });
     expect(first.score).not.toHaveProperty('l2');
+  });
+
+  it('retains operational metrics for the current empty-claim producer without inventing correctness', async () => {
+    const current = runPreparedAnalysisClaimVerification({policy: 'record_only', dataEnvelopes: []}).claimVerificationResult;
+    const input = {schemaVersion: 1 as const, evalCase: evalCase(), runManifest: manifest('candidate'), pinned,
+      role: 'candidate' as const, attempt: 1, candidateId: 'candidate-a', runOk: true, reportContractPass: true,
+      claimVerificationResult: current, usageReceipt: await usageReceipt()};
+    expect(current).toMatchObject({schemaVersion: 'claim_verifier@2', status: 'not_checked', checkedClaimCount: 0});
+    const scored = scoreFrozenEvaluationArtifacts(freezeEvaluationArtifacts(input));
+    expect(scored).toMatchObject({status: 'scored', score: {
+      l0: {runOk: true}, l1: {status: 'not_measured', reason: 'no_structured_claims'}, l3: {toolCalls: 1},
+    }});
+    if (scored.status !== 'scored') throw new Error('operational_score_missing');
+    expect(scored.score).not.toHaveProperty('golden');
+    for (const mutation of [
+      {passed: true}, {checkedClaimCount: 1}, {unsupportedClaimCount: 1}, {status: 'passed'},
+      {policy: 'block'}, {claimResults: verification().claimResults}, {issues: [{claimId: 'unknown'}]}, {unknown: true},
+    ]) {
+      const invalid = {...current, ...mutation} as ClaimVerificationResult;
+      expect(scoreFrozenEvaluationArtifacts(freezeEvaluationArtifacts({...input, claimVerificationResult: invalid})).status)
+        .toBe('inconclusive');
+    }
   });
 
   it('makes golden replay inconclusive without an observation and persists a passing score when present', async () => {
@@ -692,6 +715,16 @@ describe('evaluation replay core', () => {
       .toMatchObject({status: 'comparable', relation: 'candidate_dominates'});
     expect(paretoCompareEvalScores({candidate}))
       .toEqual({status: 'inconclusive', reason: 'score_unavailable'});
+    const unmeasured: EvalScoreV1 = {...candidate, l1: {status: 'not_measured', reason: 'no_structured_claims'}};
+    // Neither lower cost nor an L0 advantage may bypass the missing quality measurement.
+    for (const base of [baseline, {...baseline, l0: {...baseline.l0, runOk: false}}]) {
+      expect(paretoCompareEvalScores({baseline: base, candidate: unmeasured}))
+        .toEqual({status: 'inconclusive', reason: 'claim_correctness_not_measured'});
+    }
+    expect(paretoCompareEvalScores({baseline: {...baseline, l1: unmeasured.l1}, candidate}))
+      .toEqual({status: 'inconclusive', reason: 'claim_correctness_not_measured'});
+    expect(paretoCompareEvalScores({baseline, candidate: {...candidate, l1: {} as EvalScoreV1['l1']}}))
+      .toEqual({status: 'inconclusive', reason: 'claim_correctness_not_measured'});
   });
 
   it('samples cumulative trace-processor CPU across stable PIDs', () => {

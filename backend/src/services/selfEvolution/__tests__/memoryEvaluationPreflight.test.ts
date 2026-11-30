@@ -23,7 +23,17 @@ import {getProductionRuntimeDescriptor} from '../../../agentRuntime/runtimeDescr
 
 jest.mock('../memoryEvaluationBootstrap', () => ({verifyMemoryEvaluationBootstrap: jest.fn()}));
 jest.mock('../../capabilityManifestRuntimeIdentity', () => ({resolveCapabilityTraceIdentity: jest.fn()}));
-jest.mock('../runManifestStore', () => ({readPersistedRunManifestByRunId: jest.fn()}));
+jest.mock('../runManifestStore', () => {
+  const read = jest.fn();
+  return {
+    readPersistedRunManifestByRunId: read,
+    withPersistedRunManifestReader: (
+      scope: unknown,
+      action: (lookup: (runId: string) => unknown) => unknown,
+      databasePath: string,
+    ) => action(runId => read(scope, runId, databasePath)),
+  };
+});
 jest.mock('../memoryEvaluationCorpus', () => ({readAuthoritativeMemoryCatalog: jest.fn(), memoryEvaluationStoreFingerprint: () => 'f'.repeat(64)}));
 jest.mock('../../providerManager/providerSnapshot', () => ({resolveProviderRuntimeSnapshot: jest.fn()}));
 jest.mock('../effectiveRuntimeRegistryProvider', () => ({buildEffectiveRuntimeRegistrySnapshot: jest.fn()}));

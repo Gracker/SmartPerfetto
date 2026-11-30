@@ -21,7 +21,7 @@ import {
   loadCaseEvolutionConfig,
   type CaseEvolutionConfig,
 } from './caseEvolutionConfig';
-import {canonicalContentHash} from '../selfEvolution/canonicalJson';
+import {caseInjectionRef} from './caseInjection';
 import {currentRunManifestAttributionSink} from '../selfEvolution/runManifestLifecycle';
 import {
   isEvaluationInjectionAllowed,
@@ -72,19 +72,7 @@ export function buildCaseBackgroundContext(
     topK: opts.topK ?? DEFAULT_TOP_K,
     knowledgeScope,
   });
-  const eligibleCases = cases.map(caseNode => ({
-    caseNode,
-    contentHash: canonicalContentHash({
-      title: caseNode.title,
-      status: caseNode.status,
-      knowledge: caseNode.knowledge,
-    }),
-  })).filter(entry => isEvaluationInjectionAllowed({
-    category: 'cases',
-    id: entry.caseNode.caseId,
-    contentHash: entry.contentHash,
-  }));
-  if (eligibleCases.length === 0) return undefined;
+  if (cases.length === 0) return undefined;
 
   const outputLanguage = opts.outputLanguage ?? 'zh-CN';
   const templateNames = TEMPLATE_NAMES[outputLanguage];
@@ -93,25 +81,17 @@ export function buildCaseBackgroundContext(
   const lineTemplate = templateLoader(templateNames.line);
   if (!template || !lineTemplate) return undefined;
   const context = renderTemplate(template, {
-    case_lines: eligibleCases
-      .map(({caseNode}) => formatCaseLine(caseNode, lineTemplate))
+    case_lines: cases
+      .map(caseNode => formatCaseLine(caseNode, lineTemplate))
       .join('\n'),
   });
   const maxTokens = opts.maxTokens ?? DEFAULT_CASE_BACKGROUND_TOKEN_BUDGET;
   if (estimatePromptTokens(context) > maxTokens) return undefined;
   const sink = currentRunManifestAttributionSink();
-  for (const {caseNode, contentHash} of eligibleCases) {
-    registerEvaluationInjection({
-      category: 'cases',
-      id: caseNode.caseId,
-      contentHash,
-      placement: 'system_prompt:case_background',
-    });
-    sink?.recordInjection(
-      'cases',
-      caseNode.caseId,
-      contentHash,
-    );
+  for (const caseNode of cases) {
+    const ref = caseInjectionRef(caseNode);
+    registerEvaluationInjection({...ref, placement: 'system_prompt:case_background'});
+    sink?.recordInjection(ref.category, ref.id, ref.contentHash);
   }
   return bindEvaluationPromptText('system_prompt:case_background', context);
 }
@@ -125,6 +105,7 @@ function findBackgroundCases(opts: {
 }): CaseNode[] {
   return opts.library.listAdmittedCases(CURATED_CASE_STATUSES, opts.knowledgeScope)
     .filter(caseNode => isStructuralMatch(caseNode, opts.sceneType, opts.architectureType))
+    .filter(caseNode => isEvaluationInjectionAllowed(caseInjectionRef(caseNode)))
     .sort(compareBackgroundCases)
     .slice(0, Math.max(1, opts.topK));
 }

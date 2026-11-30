@@ -16,12 +16,12 @@ import {canonicalContentHash} from './canonicalJson';
 import {readRecallablePatternInventory, patternMemoryReference} from '../../agentv3/analysisPatternMemory';
 import {ProjectMemory} from '../../agentv3/projectMemory';
 import {loadLearnedSqlFixPairs} from '../../agentv3/claudeMcpServer';
-import {loadSkillNotesFromSources, isProductSkillNote, skillNoteReference} from '../../agentv3/selfImprove/skillNotesInjector';
-import {runtimeSkillNotesDir} from '../../agentv3/selfImprove/skillNotesWriter';
+import {loadSkillNotesFromSources, isProductSkillNote, skillNoteReference, curatedSkillNotesDir} from '../../agentv3/selfImprove/skillNotesInjector';
 import {isMemoryAvailable} from '../memory/memoryGovernance';
 import {patternMemoryContentHash, sqlFixMemoryContentHash, skillNoteMemoryContentHash} from './memoryIdentity';
 import {withMemoryEvaluationSnapshot} from './memoryEvaluationContext';
-import {readPersistedRunManifestByRunId} from './runManifestStore';
+import {withPersistedRunManifestReader} from './runManifestStore';
+import type {RunManifestV1} from '../../types/selfEvolution';
 
 function fileHash(file: string): string | null {
   if (!fs.existsSync(file)) return null;
@@ -39,23 +39,34 @@ export function memoryEvaluationStoreFingerprint(scope: KnowledgeScope): string 
   const owner = resolveKnowledgeScope(scope);
   const dbAuthority = enterpriseKnowledgeStoreEnabled();
   let dbRecords: unknown = null;
+  let caseRecords: unknown = null;
   if (dbAuthority) {
     const snapshot = openSqliteReadSnapshot(resolveEnterpriseDbPath());
     try {
       const db = snapshot?.database;
-      if (db) dbRecords = db.prepare(`SELECT id, scope, content_json FROM memory_entries
-        WHERE tenant_id = ? AND workspace_id = ?
-          AND (scope LIKE 'pattern-memory:%' OR scope LIKE 'memory:%') ORDER BY id`)
-        .all(owner.tenantId, owner.workspaceId);
+      if (db) {
+        dbRecords = db.prepare(`SELECT id, scope, content_json FROM memory_entries
+          WHERE tenant_id = ? AND workspace_id = ?
+            AND (scope LIKE 'pattern-memory:%' OR scope LIKE 'memory:%') ORDER BY id`)
+          .all(owner.tenantId, owner.workspaceId);
+        // Case keyword ranking also reads the system's case-library RAG chunks.
+        caseRecords = db.prepare(`SELECT id, scope, content_json, updated_at FROM memory_entries
+          WHERE (tenant_id = @tenant AND workspace_id = @workspace
+            AND (scope LIKE 'case:%' OR scope = 'rag:case_library'))
+            OR (tenant_id = 'system' AND workspace_id = 'system' AND scope = 'rag:case_library')
+          ORDER BY tenant_id, workspace_id, id`)
+          .all({tenant: owner.tenantId, workspace: owner.workspaceId});
+      }
     } finally {try {snapshot?.database.close();} finally {snapshot?.cleanup();}}
   }
   const supersede = backendDataPath('self_improve', 'supersede.db');
   return canonicalContentHash({dbAuthority, dbRecords,
+    cases: dbAuthority ? caseRecords : ['case_library.json', 'rag_store.json']
+      .map(file => [file, fileHash(backendLogPath(file))]),
     legacy: dbAuthority ? null : ['analysis_patterns.json', 'analysis_negative_patterns.json',
       'analysis_quick_patterns.json', 'analysis_project_memory.json'].map(file => [file, fileHash(backendLogPath(file))]),
     sql: fileHash(backendLogPath('sql_learning', owner.tenantId, owner.workspaceId, 'error_fix_pairs.json')),
-    runtimeNotes: notesHash(backendLogPath('skill_notes')),
-    curatedNotes: notesHash(path.join(__dirname, '..', '..', '..', 'skills', 'curated_skill_notes')),
+    curatedNotes: notesHash(curatedSkillNotesDir()),
     supersede: [fileHash(supersede), fileHash(`${supersede}-wal`)],
     withdrawals: listMemoryWithdrawals(scope)});
 }
@@ -77,6 +88,17 @@ export function readAuthoritativeMemoryCatalog(
   if (!categories.length || categories.some(category => !['patterns', 'skillNotes'].includes(category))
     || new Set(categories).size !== categories.length) throw new Error('memory_evaluation_categories_invalid');
   const owner = resolveKnowledgeScope(scope);
+  return withPersistedRunManifestReader(owner, readManifest =>
+    readMemoryCatalog(scope, owner, categories, scoringClockMs, readManifest));
+}
+
+function readMemoryCatalog(
+  scope: KnowledgeScope,
+  owner: ReturnType<typeof resolveKnowledgeScope>,
+  categories: readonly MemoryEvaluationCategory[],
+  scoringClockMs: number,
+  readManifest: (runId: string) => RunManifestV1 | undefined,
+): AuthoritativeMemorySource[] {
   const snapshot = openSqliteReadSnapshot(resolveEnterpriseDbPath());
   const db = snapshot?.database;
   const result: AuthoritativeMemorySource[] = [];
@@ -90,7 +112,7 @@ export function readAuthoritativeMemoryCatalog(
         JOIN trace_assets t ON t.id=s.trace_id AND t.tenant_id=s.tenant_id AND t.workspace_id=s.workspace_id
         WHERE r.id=? AND r.tenant_id=? AND r.workspace_id=?`).get(runId, owner.tenantId, owner.workspaceId) as {sha256: string | null; sessionId: string} | undefined;
       if (row?.sha256 != null) recorded.push(row.sha256);
-      const manifest = readPersistedRunManifestByRunId(owner, runId);
+      const manifest = readManifest(runId);
       if (manifest && row && manifest.sessionId !== row.sessionId) throw new Error('memory_evaluation_source_lineage_conflict');
       const resolution = manifest?.capabilityManifest?.resolution;
       if (resolution?.status === 'ready') recorded.push(resolution.traceFingerprintSha256);
@@ -124,7 +146,7 @@ export function readAuthoritativeMemoryCatalog(
         if (projects.some(entry => !entry.unsupportedReason && isMemoryAvailable({kind: 'project_memory', id: entry.entryId}, scope))) {
           throw new Error('memory_evaluation_project_lineage_not_available');
         }
-        for (const pair of loadLearnedSqlFixPairs(200, scope)) {
+        for (const pair of loadLearnedSqlFixPairs(200, scope, {requireReadable: true})) {
           const sourceRunIds = [...pair.sourceRunIds ?? []].sort();
           const contentHash = sqlFixMemoryContentHash(pair);
           result.push({ref: {category: 'patterns', id: `sql_fix:${contentHash}`, contentHash}, origin: 'public_run',
@@ -132,13 +154,12 @@ export function readAuthoritativeMemoryCatalog(
         }
       }
       if (categories.includes('skillNotes')) {
-        const curatedDir = path.join(__dirname, '..', '..', '..', 'skills', 'curated_skill_notes');
-        const runtimeDir = runtimeSkillNotesDir();
-        const fileNames = [...new Set([curatedDir, runtimeDir].flatMap(dir => fs.existsSync(dir)
-          ? fs.readdirSync(dir).filter(file => file.endsWith('.notes.json')) : []))].sort();
+        const curatedDir = curatedSkillNotesDir();
+        const fileNames = fs.existsSync(curatedDir)
+          ? fs.readdirSync(curatedDir).filter(file => file.endsWith('.notes.json')).sort() : [];
         for (const file of fileNames) {
           const skillId = file.slice(0, -'.notes.json'.length);
-          for (const note of loadSkillNotesFromSources(skillId, {curatedDir, runtimeDir})) {
+          for (const note of loadSkillNotesFromSources(skillId, {curatedDir})) {
             if (note.cooldownUntil > scoringClockMs || !isMemoryAvailable(skillNoteReference(note), scope)) continue;
             const contentHash = skillNoteMemoryContentHash(note);
             const ref = {category: 'skillNotes' as const, id: note.id, contentHash};

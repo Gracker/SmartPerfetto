@@ -13,6 +13,7 @@ import {
 } from '../../runtimeToolSpec';
 import { isTraceProcessorQueryCancelledError } from '../../../services/traceProcessorCancellation';
 import {projectRuntimeToolEventPayload} from '../../../services/security/runtimeToolEventProjection';
+import {withEvaluationToolHandoff} from '../../../services/selfEvolution/evaluationInjectionContext';
 
 /**
  * The identity of one tool call. The SDK's Chat Completions converter stamps
@@ -49,7 +50,7 @@ export function createOpenAIToolsFromMcpDefinitions(
       description: shared.description,
       parameters: createJsonSchemaFromZodRawShape(shared.inputSchema) as any,
       strict: true,
-      execute: async (args, runContext, details) => {
+      execute: async (args, runContext, details) => withEvaluationToolHandoff(async handoff => {
         const normalizedArgs = normalizeRuntimeToolArgs(args, shared.inputSchema) as Record<string, unknown>;
         const contextSignal = (runContext?.context as { signal?: AbortSignal } | undefined)?.signal;
         const signal = details?.signal || contextSignal;
@@ -59,8 +60,10 @@ export function createOpenAIToolsFromMcpDefinitions(
           signal,
           toolCallId,
         }));
-        return stringifyRuntimeToolResult(result);
-      },
+        const text = stringifyRuntimeToolResult(result);
+        handoff.commit(text);
+        return text;
+      }),
       errorFunction: (_context, error) => {
         if (isTraceProcessorQueryCancelledError(error)) {
           throw error;

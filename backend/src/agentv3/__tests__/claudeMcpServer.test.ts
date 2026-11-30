@@ -29,7 +29,8 @@ import * as path from 'path';
 import Database from 'better-sqlite3';
 import type {QueryResult} from '../../services/traceProcessorService';
 import {OriginalTraceEvidenceRefusal, OriginalTraceEvidenceQueryUnknownError, type OriginalTraceEvidenceQueryOptions} from '../../services/originalTraceEvidence';
-import {withMemoryConsumption} from '../../services/memory/memoryGovernance';
+import {withMemoryConsumption, withdrawMemory, MAX_MEMORY_SOURCE_RUN_IDS, memoryGovernancePath} from '../../services/memory/memoryGovernance';
+import {StoreUnreadableError} from '../../utils/storedData';
 import {createRuntimeRunAuthorization} from '../../agentRuntime/runAuthorizationFence';
 import {RuntimeExecutionGuard} from '../../agentRuntime/runtimeExecutionGuard';
 import {getDefaultCodebaseRegistry, resetDefaultCodebaseRegistryForTests} from '../../services/codebase/defaultCodebaseServices';
@@ -57,6 +58,7 @@ import * as resolvedAnalysisContext from '../../services/resolvedAnalysisContext
 import * as criticalPathAnalyzer from '../../services/criticalPathAnalyzer';
 import {isPolicyRefusalResult} from '../toolNarration';
 import {NO_PRIVATE_CONTEXT, privateContextRestrictsAudience} from '../../services/security/analysisPrivateContext';
+import {caseInjectionRef} from '../../services/caseEvolution/caseInjection';
 import {caseCurationGrantForMarkdownIngest} from '../../services/security/caseCuration';
 import {writeCaseFileWithoutAttestations} from '../../../tests/helpers/caseStoreFixture';
 import {CaseLibrary} from '../../services/caseLibrary';
@@ -298,6 +300,7 @@ import {
 import {requirePromptSegment} from '../strategyLoader';
 import {resolveRuntimeToolConcurrencyPolicy} from '../../agentRuntime/runtimeToolConcurrency';
 import {
+  admitLearnedEntry,
   resolveDurableLearningPermission,
   withDurableLearningPermission,
   type DurableLearningPermission,
@@ -1260,6 +1263,35 @@ describe('createClaudeMcpServer', () => {
           },
         });
         expect(byEvidence.hits.map((hit: any) => [hit.caseId, hit.matchStrength])).toEqual([['case-shader', 'strong']]);
+
+        const selected = caseNode('case-selected', 'Selected case');
+        caseLibrary.saveCase({...selected, status: 'reviewed', tags: ['shader_compile']}, grant);
+        caseLibrary.publishCase(selected.caseId, {reviewer: 'perf-team'}, grant);
+        const [admitted] = caseLibrary.listAdmittedCases().filter(node => node.caseId === selected.caseId);
+        const {id, contentHash} = caseInjectionRef(admitted);
+        const recallUnder = (cases: Array<{id: string; contentHash: string}>, args: object) =>
+          withEvaluationInjectionContext({contract: createEvaluationRoleInjectionContract({
+            role: 'baseline',
+            mode: 'selective',
+            selected: {patterns: [], skillNotes: [], cases, phaseHints: [], knowledgeDocs: []},
+            reservedTreatmentNamespace: [], expectedMaterializedRefs: [], expectedObservedRefs: [],
+            forbiddenObservedRefs: [],
+          })}, async () => {
+            const result = await callTool(tools, 'recall_similar_case', args);
+            return {hits: result.hits, observed: sealEvaluationExposureReceipt().observed};
+          });
+        const tagArgs = {tags: ['shader_compile', 'scrolling'], top_k: 1};
+        const evidenceArgs = {root_cause: 'shader_compile', top_k: 1,
+          evidence_signatures: {reason_code: 'shader_compile', render_slices: ['makePipeline']}};
+        for (const args of [tagArgs, evidenceArgs]) {
+          expect(await recallUnder([], args)).toEqual({hits: [], observed: []});
+          const selectedRecall = await recallUnder([{id, contentHash}], args);
+          expect(selectedRecall.hits.map((hit: any) => hit.caseId)).toEqual([id]);
+          expect(selectedRecall.observed).toEqual([expect.objectContaining({
+            category: 'cases', id, contentHash, guarantee: 'sdk_handoff_observed',
+          })]);
+          expect(await recallUnder([{id, contentHash: '0'.repeat(64)}], args)).toEqual({hits: [], observed: []});
+        }
       } finally {
         fs.rmSync(tmpDir, {recursive: true, force: true});
       }
@@ -10731,27 +10763,43 @@ describe('durable SQL learning admission', () => {
   const fixedSql = "SELECT custom_metric FROM my_widget_stats WHERE widget_name = 'hero_banner'";
   let logDir: string;
   let previousLogDir: string | undefined;
+  let previousDataDir: string | undefined;
 
   beforeEach(() => {
     previousLogDir = process.env.SMARTPERFETTO_BACKEND_LOG_DIR;
+    previousDataDir = process.env.SMARTPERFETTO_BACKEND_DATA_DIR;
     logDir = realFs.mkdtempSync(path.join(os.tmpdir(), 'sql-learning-'));
     process.env.SMARTPERFETTO_BACKEND_LOG_DIR = logDir;
+    process.env.SMARTPERFETTO_BACKEND_DATA_DIR = path.join(logDir, 'data');
   });
   afterEach(() => {
     if (previousLogDir === undefined) delete process.env.SMARTPERFETTO_BACKEND_LOG_DIR;
     else process.env.SMARTPERFETTO_BACKEND_LOG_DIR = previousLogDir;
+    if (previousDataDir === undefined) delete process.env.SMARTPERFETTO_BACKEND_DATA_DIR;
+    else process.env.SMARTPERFETTO_BACKEND_DATA_DIR = previousDataDir;
     realFs.rmSync(logDir, {recursive: true, force: true});
   });
 
-  const grant = (scoped = true) => resolveDurableLearningPermission(
-    withDurableLearningPermission({runId: 'run-public-sql', ...(scoped ? scope : {})}, NO_PRIVATE_CONTEXT))!;
+  const grant = (scoped = true, runId = 'run-public-sql') => resolveDurableLearningPermission(
+    withDurableLearningPermission({runId, ...(scoped ? scope : {})}, NO_PRIVATE_CONTEXT))!;
   const pairsFile = () => path.join(logDir, 'sql_learning', scope.tenantId, scope.workspaceId, 'error_fix_pairs.json');
   const storedPairs = () => realFs.existsSync(pairsFile()) ? JSON.parse(realFs.readFileSync(pairsFile(), 'utf-8')) : [];
+  const writePairs = (rows: unknown[]) => {
+    realFs.mkdirSync(path.dirname(pairsFile()), {recursive: true});
+    realFs.writeFileSync(pairsFile(), JSON.stringify(rows));
+  };
+  const readPairs = (requireReadable = true) => {
+    jest.mocked(fs.readFileSync).mockImplementationOnce(realFs.readFileSync);
+    return loadLearnedSqlFixPairs(200, scope, {requireReadable});
+  };
+  const admittedPair = (sources: string[], overrides = {}) => ({errorSql, fixedSql,
+    errorMessage: 'no such column: custom_metric_ms', timestamp: Date.now() - 1000,
+    learningAdmission: admitLearnedEntry(grant(true, sources[0])), sourceRunIds: sources, ...overrides});
 
-  async function failThenFix(durableLearning?: DurableLearningPermission): Promise<void> {
+  async function failThenFix(durableLearning?: DurableLearningPermission, failedSql = errorSql): Promise<void> {
     const {tools, mockTpService} = createTestServer({knowledgeScope: scope, durableLearning});
     mockTpService.query.mockResolvedValueOnce({columns: [], rows: [], durationMs: 1, error: 'no such column: custom_metric_ms'});
-    expect((await callTool(tools, 'execute_sql', {sql: errorSql})).success).toBe(false);
+    expect((await callTool(tools, 'execute_sql', {sql: failedSql})).success).toBe(false);
     expect((await callTool(tools, 'execute_sql', {sql: fixedSql})).success).toBe(true);
   }
 
@@ -10790,11 +10838,97 @@ describe('durable SQL learning admission', () => {
     expect(realFs.existsSync(path.join(logDir, 'sql_learning', 'error_fix_pairs.json'))).toBe(false);
     expect(storedPairs()).toHaveLength(2);
   });
+
+  it('stops at the lineage cap without truncation or re-creating the same identity, and preserves source withdrawal', async () => {
+    const sources = Array.from({length: MAX_MEMORY_SOURCE_RUN_IDS - 1}, (_, index) => `source-${index}`);
+    writePairs([admittedPair(sources)]);
+    await failThenFix(grant(true, 'source-last'));
+    expect(storedPairs()[0].sourceRunIds).toEqual([...sources, 'source-last']);
+    const saturated = realFs.readFileSync(pairsFile(), 'utf8');
+    await failThenFix(grant(true, 'source-overflow'));
+    expect(realFs.readFileSync(pairsFile(), 'utf8')).toBe(saturated);
+    expect(readPairs()).toHaveLength(1);
+    await failThenFix(grant(true, 'source-last'));
+    expect(storedPairs()[0].sourceRunIds).toHaveLength(MAX_MEMORY_SOURCE_RUN_IDS);
+    withdrawMemory({kind: 'pattern', id: 'source-pattern', sourceRunIds: [sources[0]], actor: 'curator'}, scope);
+    expect(readPairs()).toEqual([]);
+  });
+
+  it('uses error SQL as part of identity even when the message and corrected SQL match', async () => {
+    await failThenFix(grant(true, 'source-first'));
+    const otherSql = errorSql.replace('SELECT custom_metric_ms', 'SELECT custom_metric_ms, widget_name');
+    await failThenFix(grant(true, 'source-second'), otherSql);
+    expect(storedPairs().map((row: {errorSql: string}) => row.errorSql)).toEqual([errorSql, otherSql]);
+    expect(readPairs()).toHaveLength(2);
+  });
+
+  it('quarantines malformed rows while healthy writes and reads continue, preserving the original lineage', async () => {
+    const tooMany = Array.from({length: MAX_MEMORY_SOURCE_RUN_IDS + 1}, (_, index) => `old-${index}`);
+    const corrupt = admittedPair(tooMany, {errorSql: 'SELECT old_bad_column'});
+    const malformed = [null, {learningAdmission: corrupt.learningAdmission, sourceRunIds: 'invalid'}, corrupt];
+    writePairs(malformed);
+    await failThenFix(grant());
+    expect(storedPairs().slice(0, malformed.length)).toEqual(malformed);
+    expect(readPairs().map(row => row.errorSql)).toEqual([errorSql]);
+    // The same quarantined identity must not be re-created with only the new run's source.
+    writePairs([admittedPair(tooMany)]);
+    const before = realFs.readFileSync(pairsFile(), 'utf8');
+    const diagnostic = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await failThenFix(grant(true, 'fresh-run'));
+    expect(realFs.readFileSync(pairsFile(), 'utf8')).toBe(before);
+    expect(diagnostic).toHaveBeenCalledWith('[ClaudeMCP] SQL repair learning skipped: matching identity has quarantined lineage');
+    diagnostic.mockRestore();
+  });
+
+  it('bounds retention, evicts ordinary legacy rows first, and never discards quarantined admitted lineage', async () => {
+    const sources = Array.from({length: MAX_MEMORY_SOURCE_RUN_IDS + 1}, (_, index) => `old-${index}`);
+    const quarantined = admittedPair(sources, {errorSql: 'SELECT quarantined'});
+    const legacy = Array.from({length: 200}, (_, index) => ({errorSql: `SELECT legacy_${index}`, fixedSql,
+      errorMessage: 'legacy', timestamp: Date.now()}));
+    writePairs([quarantined, ...legacy]);
+    await failThenFix(grant());
+    expect(storedPairs()).toHaveLength(200);
+    expect(storedPairs()).toContainEqual(quarantined);
+    expect(readPairs().map(row => row.errorSql)).toEqual([errorSql]);
+    // A pre-existing store filled with unresolved admitted rows cannot grow on ordinary new writes.
+    writePairs(Array.from({length: 200}, (_, index) => ({...quarantined, errorSql: `SELECT quarantined_${index}`})));
+    const before = realFs.readFileSync(pairsFile(), 'utf8');
+    const diagnostic = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await failThenFix(grant());
+    expect(realFs.readFileSync(pairsFile(), 'utf8')).toBe(before);
+    expect(readPairs()).toEqual([]);
+    expect(diagnostic).toHaveBeenCalledWith('[ClaudeMCP] SQL repair learning skipped: quarantined store capacity reached');
+    diagnostic.mockRestore();
+  });
+
+  it('preserves the original admission run as withdrawal lineage for older stamped rows', () => {
+    const {sourceRunIds: _sources, ...older} = admittedPair(['original-source']);
+    writePairs([older]);
+    expect(readPairs()[0].sourceRunIds).toEqual(['original-source']);
+    withdrawMemory({kind: 'pattern', id: 'old-source-pattern', sourceRunIds: ['original-source'], actor: 'curator'}, scope);
+    expect(readPairs()).toEqual([]);
+  });
+
+  it.each(['{bad JSON with private text', '{"not":"an array"}'])('refuses an unreadable store without overwriting its content', async body => {
+    realFs.mkdirSync(path.dirname(pairsFile()), {recursive: true});
+    realFs.writeFileSync(pairsFile(), body);
+    expect(() => readPairs()).toThrow(StoreUnreadableError);
+    expect(readPairs(false)).toEqual([]);
+    await failThenFix(grant());
+    expect(realFs.readFileSync(pairsFile(), 'utf8')).toBe(body);
+  });
+
+  it('does not hide an unreadable withdrawal authority as an empty SQL corpus', async () => {
+    await failThenFix(grant());
+    withdrawMemory({kind: 'pattern', id: 'unrelated', actor: 'curator'}, scope);
+    realFs.writeFileSync(memoryGovernancePath(process.env, scope), '{broken');
+    expect(() => readPairs()).toThrow('memory withdrawal journal');
+    expect(() => readPairs(false)).toThrow('memory withdrawal journal');
+  });
 });
 
 describe('loadLearnedSqlFixPairs', () => {
   it('reads only pairs a public run admitted', () => {
-    jest.mocked(fs.existsSync).mockImplementationOnce(() => true);
     jest.mocked(fs.readFileSync).mockImplementationOnce((() => JSON.stringify([
       {errorSql: 'LEGACY_CANARY', errorMessage: 'no such column', fixedSql: 'SELECT fixed', timestamp: Date.now()},
       {errorSql: 'SELECT admitted', errorMessage: 'no such column', fixedSql: 'SELECT fixed', timestamp: Date.now(),

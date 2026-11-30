@@ -18,10 +18,10 @@ import {
 import type { PersistedSkillNote } from '../skillNotesWriter';
 import {
   assertEvaluationExposureMatchesContract,
-  commitEvaluationExposureSince,
   createEvaluationRoleInjectionContract,
   sealEvaluationExposureReceipt,
   withEvaluationInjectionContext,
+  withEvaluationToolHandoff,
 } from '../../../services/selfEvolution/evaluationInjectionContext';
 import {
   createEvaluationTreatmentArtifact,
@@ -149,7 +149,7 @@ describe('loadSkillNotes', () => {
     expect(loadSkillNotes('s1', { runtimeDir, curatedDir })).toEqual([]);
   });
 
-  it('merges curated and runtime notes, with curated entries first', () => {
+  it('isolates legacy runtime notes in every cold scope while preserving curated notes and source files', () => {
     fs.writeFileSync(path.join(curatedDir, 's1.notes.json'), JSON.stringify({
       schemaVersion: 1,
       skillId: 's1',
@@ -164,8 +164,16 @@ describe('loadSkillNotes', () => {
       lastUpdated: 0,
       totalBytes: 0,
     }));
-    const merged = loadSkillNotes('s1', { runtimeDir, curatedDir });
-    expect(merged.map(n => n.id)).toEqual(['curated-1', 'runtime-1']);
+    const runtimeFile = path.join(runtimeDir, 's1.notes.json');
+    const before = fs.readFileSync(runtimeFile, 'utf8');
+    for (const workspaceId of ['cold-a', 'cold-b']) {
+      withMemoryConsumption({tenantId: 'notes-test', workspaceId}, () => {
+        const loaded = loadSkillNotes('s1', {runtimeDir, curatedDir});
+        expect(loaded.map(n => n.id)).toEqual(['curated-1']);
+        expect(new SkillNotesBudget({mode: 'full'}).tryConsume('s1', loaded)).not.toBeNull();
+      });
+    }
+    expect(fs.readFileSync(runtimeFile, 'utf8')).toBe(before);
   });
 
   it('dedupes by note id when curated and runtime carry the same note', () => {
@@ -199,7 +207,8 @@ describe('loadSkillNotes', () => {
     }));
     const loaded = loadSkillNotes('s1', {runtimeDir, curatedDir});
     const product = cloneSkillNoteForRegistry(loaded.find(note => note.id === 'product-note')!);
-    const runtime = loaded.find(note => note.id === 'runtime-note')!;
+    expect(loaded.some(note => note.id === 'runtime-note')).toBe(false);
+    const runtime = {...sampleNote, id: 'runtime-note'};
     withMemoryConsumption(scope, () => {
       const initial = new SkillNotesBudget({mode: 'full'});
       expect(initial.tryConsume('s1', [product])).not.toBeNull();
@@ -254,7 +263,7 @@ describe('loadSkillNotes', () => {
       id: evaluationNote.noteId,
       contentHash: evaluationSkillNoteInjectionContentHash(evaluationNote),
     };
-    fs.writeFileSync(path.join(runtimeDir, 's1.notes.json'), JSON.stringify({
+    fs.writeFileSync(path.join(curatedDir, 's1.notes.json'), JSON.stringify({
       schemaVersion: 1,
       skillId: 's1',
       notes: [{
@@ -288,11 +297,13 @@ describe('loadSkillNotes', () => {
     const receipt = await withEvaluationRoleVariant(variant, () =>
       withEvaluationInjectionContext({contract}, async () => {
         const candidates = loadSkillNotes('s1', {runtimeDir, curatedDir});
-        const output = new SkillNotesBudget({mode: 'full'})
-          .tryConsume('s1', candidates);
+        const output = await withEvaluationToolHandoff(async handoff => {
+          const rendered = new SkillNotesBudget({mode: 'full'}).tryConsume('s1', candidates);
+          handoff.commit(rendered!.text);
+          return rendered;
+        });
         expect(output?.text).toContain('candidate-priority');
         expect(output?.text).not.toContain('ambient-newer');
-        commitEvaluationExposureSince(0, 'sdk_handoff_observed');
         return sealEvaluationExposureReceipt();
       }));
 
@@ -309,7 +320,7 @@ describe('loadSkillNotes', () => {
       sourceTurnIndex: 7,
       failureModeHash: 'f'.repeat(64),
     };
-    fs.writeFileSync(path.join(runtimeDir, 's1.notes.json'), JSON.stringify({
+    fs.writeFileSync(path.join(curatedDir, 's1.notes.json'), JSON.stringify({
       schemaVersion: 1,
       skillId: 's1',
       notes: [existing],

@@ -58,6 +58,8 @@ export interface EvaluationExposureReceiptV1 {
   observed: EvaluationObservedInjectionRefV1[];
   observedHash: string;
   pendingDiscarded: number;
+  /** Final tool text was delivered, but these complete projections were not proven visible. */
+  incompleteProjectionCount?: number;
   sealed: true;
   contentHash: string;
 }
@@ -68,8 +70,10 @@ interface PendingExposure {
   placement: string;
   /** Exact rendered prompt text bound before the prompt budget is applied. */
   promptText?: string;
+  /** Exact rendered fragments, checked against the adapter's final model-visible text. */
+  toolText?: readonly string[];
   projectionHash?: string;
-  state: 'pending' | 'committed' | 'discarded';
+  state: 'pending' | 'committed' | 'discarded' | 'incomplete';
   guarantee?: EvaluationExposureGuarantee;
 }
 
@@ -78,6 +82,7 @@ interface EvaluationInjectionState {
   nextSequence: number;
   entries: PendingExposure[];
   sealed: boolean;
+  toolCall?: boolean;
 }
 
 const context = new AsyncLocalStorage<EvaluationInjectionState>();
@@ -255,6 +260,7 @@ export function registerEvaluationInjection(input: {
   contentHash: string;
   placement: string;
   projectionHash?: string;
+  toolText?: string | readonly string[];
 }): EvaluationInjectionDecision {
   if (input.projectionHash !== undefined && !/^[0-9a-f]{64}$/.test(input.projectionHash)) {
     throw new Error('evaluation_projection_hash_invalid');
@@ -272,6 +278,7 @@ export function registerEvaluationInjection(input: {
     ...(input.projectionHash !== undefined ? {projectionHash: input.projectionHash} : {}),
     state: 'pending',
   });
+  if (input.toolText !== undefined) bindEvaluationToolText(sequence, input.toolText);
   return {
     allowed: true,
     pendingSequence: sequence,
@@ -289,10 +296,78 @@ export function commitEvaluationExposureSince(
   guarantee: Exclude<EvaluationExposureGuarantee, 'unavailable'>,
 ): void {
   const state = requireState();
+  if (state.toolCall) throw new Error('evaluation_tool_exposure_requires_adapter_handoff');
   for (const entry of state.entries) {
     if (entry.sequence < cursor || entry.state !== 'pending') continue;
+    // A model-request hook cannot publish a tool that never completed its adapter.
+    if (entry.toolText !== undefined) continue;
     entry.state = 'committed';
     entry.guarantee = guarantee;
+  }
+}
+
+export function bindEvaluationToolText(sequence: number | undefined, text: string | readonly string[]): void {
+  if (sequence === undefined) return;
+  const state = requireState();
+  const entry = state.entries.find(candidate => candidate.sequence === sequence);
+  const fragments = typeof text === 'string' ? [text] : [...text];
+  if (!entry || entry.state !== 'pending' || fragments.length === 0 ||
+    fragments.some(fragment => typeof fragment !== 'string' || !fragment.length)) {
+    throw new Error('evaluation_tool_projection_binding_invalid');
+  }
+  entry.toolText = Object.freeze(fragments);
+}
+
+function includesRenderedText(text: readonly string[], fragment: string): boolean {
+  const encoded = JSON.stringify(fragment).slice(1, -1);
+  return text.some(value => value.includes(fragment) || value.includes(encoded));
+}
+
+/**
+ * One adapter invocation owns one staging context, even when tools run concurrently.
+ * Only a successful callback return publishes its final text handoff. Abort/error
+ * paths return without committing. Adapter truncation does not change tool behavior;
+ * incomplete proof is rejected later by the evaluation evidence contract.
+ */
+export async function withEvaluationToolHandoff<T>(
+  callback: (handoff: {commit(text: string | readonly string[]): void}) => Promise<T>,
+): Promise<T> {
+  const parent = context.getStore();
+  if (!parent) return callback({commit: () => {}});
+  if (parent.sealed) throw new Error('evaluation_injection_context_sealed');
+  const staged: EvaluationInjectionState = {contract: parent.contract, nextSequence: 0, entries: [], sealed: false, toolCall: true};
+  let delivered = false;
+  let handoffSequence: number | undefined;
+  const fullyVisible = new Set<PendingExposure>();
+  try {
+    const result = await context.run(staged, () => callback({commit: text => {
+      if (delivered) throw new Error('evaluation_tool_handoff_already_committed');
+      const rendered = typeof text === 'string' ? [text] : text;
+      for (const entry of staged.entries) {
+        if (entry.state === 'discarded') continue;
+        if (!entry.toolText?.length) throw new Error('evaluation_tool_projection_unbound');
+        if (entry.toolText.every(fragment => includesRenderedText(rendered, fragment))) fullyVisible.add(entry);
+      }
+      delivered = true;
+      handoffSequence = staged.nextSequence;
+    }}));
+    if (parent.sealed) throw new Error('evaluation_injection_context_sealed');
+    if (delivered && handoffSequence !== staged.nextSequence) throw new Error('evaluation_tool_registration_after_handoff');
+    for (const entry of staged.entries) {
+      if (entry.state === 'discarded') continue;
+      entry.state = !delivered ? 'discarded' : fullyVisible.has(entry) ? 'committed' : 'incomplete';
+      if (entry.state === 'committed') entry.guarantee = 'sdk_handoff_observed';
+      else delete entry.guarantee;
+    }
+    return result;
+  } catch (error) {
+    for (const entry of staged.entries) entry.state = 'discarded';
+    throw error;
+  } finally {
+    staged.sealed = true;
+    if (!parent.sealed) {
+      for (const entry of staged.entries) parent.entries.push({...entry, sequence: parent.nextSequence++});
+    }
   }
 }
 
@@ -378,6 +453,7 @@ EvaluationExposureReceiptV1 {
     entry,
   ])).values()];
   const observedHash = canonicalContentHash(deduplicated);
+  const incompleteProjectionCount = state.entries.filter(entry => entry.state === 'incomplete').length;
   const withoutHash = {
     schemaVersion: 1 as const,
     role: state.contract.role,
@@ -386,6 +462,7 @@ EvaluationExposureReceiptV1 {
     pendingDiscarded: state.entries.filter(
       entry => entry.state === 'discarded',
     ).length,
+    ...(incompleteProjectionCount ? {incompleteProjectionCount} : {}),
     sealed: true as const,
   };
   return immutableCanonicalSnapshot({
@@ -410,6 +487,12 @@ export function assertEvaluationExposureMatchesContract(input: {
   }
   if (input.contract.role !== input.receipt.role) {
     throw new Error('evaluation_exposure_role_mismatch');
+  }
+  if (input.receipt.incompleteProjectionCount !== undefined) {
+    if (!Number.isSafeInteger(input.receipt.incompleteProjectionCount) || input.receipt.incompleteProjectionCount <= 0) {
+      throw new Error('evaluation_exposure_incomplete_count_invalid');
+    }
+    throw new Error('evaluation_exposure_projection_incomplete');
   }
   const observed = new Map<string, EvaluationObservedInjectionRefV1>();
   for (const entry of input.receipt.observed) {

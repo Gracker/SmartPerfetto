@@ -16,6 +16,7 @@ import {
 
 import {delegateRuntimeToolHandler, type SharedToolSpec} from '../../runtimeToolSpec';
 import {MCP_SERVER_NAME, type McpToolDefinition} from '../../../agentv3/mcpToolRegistry';
+import {withEvaluationToolHandoff} from '../../../services/selfEvolution/evaluationInjectionContext';
 
 // The shared `RuntimeToolResult`/`RuntimeToolAnnotations` mirror the MCP types
 // the SDK uses, so the delegate handler and annotations pass without a cast.
@@ -25,12 +26,17 @@ export function createClaudeSdkToolFromSharedSpec(
   spec: SharedToolSpec,
 ): SdkMcpToolDefinition {
   const {spec: timedSpec, handler} = delegateRuntimeToolHandler(spec);
+  const handoffHandler = Object.assign((...args: Parameters<typeof handler>) => withEvaluationToolHandoff(async handoff => {
+    const result = await handler(...args);
+    handoff.commit(result.content.flatMap(block => block.type === 'text' ? [block.text] : []));
+    return result;
+  }), handler);
   // The SDK's Zod 3/4 shape union keeps its handler compatible with shared arguments.
   const sdkTool = createClaudeSdkTool<SdkMcpToolDefinition['inputSchema']>(
     timedSpec.name,
     timedSpec.description,
     timedSpec.inputSchema,
-    handler,
+    handoffHandler,
     timedSpec.annotations ? {annotations: timedSpec.annotations} : undefined,
   );
   return Object.assign(sdkTool, {

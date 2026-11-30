@@ -68,7 +68,7 @@ Oracle 的数值来自已提交的构造场景，随输出给出只读 SQL，需
 
 只有 `replayReady: true` 才将输出的 `spec` 保存为 `spec.json`，继续 `prepare → run`。pins 来自真实源运行，标为 `source_run_observed`；未来每次 replay 的环境证明仍是最终依据，动态工具集合改变可使首个付费运行变成 inconclusive。最小两份评测用例需要 8 次分析执行，重试为零。
 
-所有带输出路径的命令在解析和检查之前排他预留结果文件；前置失败也保留脱敏原因。doctor/train 不就绪退出码为 2。SQLite 来源检查复用临时快照以保留已提交 WAL 且不改源文件；大型数据库的快照成本尚未评测。
+所有带输出路径的命令在解析和检查之前排他预留结果文件；前置失败也保留脱敏原因。doctor/train 不就绪退出码为 2。目录和 doctor 按批次复用来源数据库快照，保留已提交 WAL 和一致读视图；大型数据库的快照成本尚未评测。
 
 ## 输入与前置条件
 
@@ -80,7 +80,7 @@ Oracle 的数值来自已提交的构造场景，随输出给出只读 SQL，需
 - `budget`：每次实际执行的 token、工具次数、墙钟、trace processor CPU 上限，采用既有评测预算合同。
 - `cases`：既有 EvalCaseV1 的完整快照，必须同时有 validation 和 holdout，不能含 train。运行时必须与同 scope 的持久化 EvalCaseStore 完全一致，trace 仍由已有 materializer 校验和装载。
 - `categories`：显式选择 `patterns`、`skillNotes` 中要评测的通道。`prepare` 从真实存储派生这些通道的完整可召回目录。
-- `memories`：可省略；提供时只能断言与上述权威目录完全一致，不能删减条目或自行填写来源。目录的 ref 使用稳定内容身份，来源取自持久化准入、provenance/history、run→trace 关联及实际 curated note 文件。缺少可解析来源的学习记录、legacy ProjectMemory 或 runtime note 会使准备失败；不能把它们在输入里改成 curated。已策展 note 若带 sourceSessionId，也必须解析并检查原来源。来源与任何评测 case 重叠会拒绝。
+- `memories`：可省略；提供时只能断言与上述权威目录完全一致，不能删减条目或自行填写来源。目录的 ref 使用稳定内容身份，来源取自持久化准入、provenance/history、run→trace 关联及实际 curated note 文件。缺少可解析来源的学习记录或 legacy ProjectMemory 会使准备失败。旧运行时笔记已从召回与目录中隔离。已策展 note 若带 sourceSessionId，也必须解析并检查原来源。来源与任何评测 case 重叠会拒绝。
 - `candidate`：上述清单的子集，表示候选检索政策；首版不支持在实验中生成新的记忆正文。
 - `nonMemory`：与既有 RunInjectionAttribution 同形，patterns/skillNotes 为空，cases/knowledgeDocs 等其他背景保持不变。
 
@@ -88,17 +88,17 @@ Oracle 的数值来自已提交的构造场景，随输出给出只读 SQL，需
 
 首版可变化的 category 为 `patterns` 和 `skillNotes`。项目记忆和 SQL 修正经验通过各自命名空间纳入 patterns。相同记忆在预取与主动检索中使用相同稳定内容哈希；查询分数、顺序和实际呈现内容另记为投影，不可把 recall 计数或生命周期 confirmed 当作正确性标签。
 
-真实分析中由模型自主检索，因此选中条目是**允许曝光**，不要求每条都被使用。实际送入模型的条目进入既有曝光回执；选中但未调用不算曝光，未知版本被拒绝。比较前应确认 current/candidate 实际曝光量，current 臂零曝光会明确记为 `inconclusive / memory_evaluation_current_exposure_missing`，不会把第二次 off 当成有效记忆对照。
+真实分析中由模型自主检索，因此选中条目是**允许曝光**，不要求每条都被使用。工具曝光以运行时适配器最终交付的完整片段为准，取消或丢弃不计入。案例预注入、标签召回、证据召回和相似结果附带案例均按同一案例版本选择。比较前应确认 current/candidate 实际曝光量，current 臂零曝光会明确记为 `inconclusive / memory_evaluation_current_exposure_missing`，不会把第二次 off 当成有效记忆对照。
 
 ## 三臂如何执行
 
 使用现有生产 ReplayRunner 执行两组配对：off↔current、off↔candidate。off 对应 baseline，另外两臂对应 candidate role；角色、持久化和 attestation 合同不另造。两组 off 共享冻结输入，但保持为两个独立观测，不冒充同一次 baseline 结果。
 
-新增 `memory_selection` treatment 只改变允许曝光的冻结 ref 集合，不更改 Skill、Strategy 或实际存储内容，也不能转成可激活 overlay。每组配对保持相同来源语料、评分时间、模型与预算；组间的 Provider、registry、非记忆背景漂移会使总结果变成 `inconclusive`。受支持的记忆写入路径在实验上下文内不接受学习，防止前一臂的输出改变后一臂。计划载入和每组配对前后会重新读取真实存储指纹（权威 DB 行或 JSON、SQL 修正、notes、supersede 与撤回状态）；发现变化就拒绝发布本次完整比较，并保留失败回执。该检查保守覆盖全 scope，其他进程的合法记忆更新也会要求重新准备实验。
+新增 `memory_selection` treatment 只改变允许曝光的冻结 ref 集合，不更改 Skill、Strategy 或实际存储内容，也不能转成可激活 overlay。每组配对保持相同来源语料、评分时间、模型与预算；组间的 Provider、registry、非记忆背景漂移会使总结果变成 `inconclusive`。受支持的记忆写入路径在实验上下文内不接受学习，防止前一臂的输出改变后一臂。计划载入和每组配对前后会重新读取真实存储指纹（权威 DB 行或 JSON、SQL 修正、策展案例及案例搜索输入、notes、supersede 与撤回状态）；发现变化就拒绝发布本次完整比较，并保留失败回执。该检查保守覆盖全 scope，其他进程的合法记忆更新也会要求重新准备实验。案例版本或存储指纹合同升级后，请重新生成计划。
 
 ## 结果与证据边界
 
-结果保存每个 case、split、arm 的 task 状态、累计 usage、实际 exposure、记忆曝光计数、配对判定及已有 scorer 的 golden 结果，并汇总每个处理臂的实际曝光量。没有 ground truth 时，`correctness` 是 `not_measured`，不把模型回答、执行完成或 SQL 成功率当正确性。任一运行失败、环境不一致、缺少匹配证明都保留 inconclusive，不能丢掉失败后只比较成功样本。
+结果保存每个 case、split、arm 的 task 状态、累计 usage、实际 exposure、记忆曝光计数、配对判定及已有 scorer 的 golden 结果，并汇总每个处理臂的实际曝光量。普通文本输出仍可发布运行和曝光回执，声明质量标为 `not_measured`。缺少有效曝光证明时计数为 `null`，已观测到零时才计零。没有 ground truth 时，`correctness` 为 `not_measured`。仅有运行回执的配对仍不能通过要求实测声明质量的提案准入。任一运行失败、环境不一致、缺少匹配证明都保留 inconclusive，不能丢掉失败后只比较成功样本。
 
 此入口不自动宣布“记忆提升了准确率”。需分别检查 validation/holdout 的正确性覆盖、误导与场景退化、工具/SQL 失败、token 和端到端延迟。候选只在净收益有证据时继续扩大。
 

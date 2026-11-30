@@ -30,6 +30,7 @@
  * @module standaloneMcpServer
  */
 
+import {withEvaluationToolHandoff} from '../services/selfEvolution/evaluationInjectionContext';
 import {
   McpToolRegistry,
   filterByExposure,
@@ -135,7 +136,11 @@ export async function dispatch(
     }
     try {
       const args = (params.arguments ?? {}) as Record<string, unknown>;
-      const out = await def.shared.handler(args, {});
+      const out = await withEvaluationToolHandoff(async handoff => {
+        const result = await def.shared.handler(args, {});
+        handoff.commit(result.content.flatMap(block => block.type === 'text' ? [block.text] : []));
+        return result;
+      });
       return {jsonrpc: '2.0', id, result: out};
     } catch (err) {
       return rpcError(

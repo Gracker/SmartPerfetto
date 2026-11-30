@@ -4,6 +4,7 @@
 
 import type {EvalScoreV1} from '../../types/selfEvolution';
 import {canonicalContentHash, canonicalJsonString} from './canonicalJson';
+import {hasMeasuredEvalClaims} from './evalContracts';
 
 export interface EvalParetoTolerances {
   claimVerifiedRatio: number;
@@ -154,6 +155,10 @@ export function paretoCompareEvalScores(input: {
   }
   if ((input.baseline.golden === undefined) !== (input.candidate.golden === undefined)) {
     return {status: 'inconclusive', reason: 'golden_score_mismatch'};
+  }
+  // Runtime success or lower cost cannot establish quality dominance without L1.
+  if (!hasMeasuredEvalClaims(input.baseline) || !hasMeasuredEvalClaims(input.candidate)) {
+    return {status: 'inconclusive', reason: 'claim_correctness_not_measured'};
   }
   const baselineL0 = l0Passed(input.baseline);
   const candidateL0 = l0Passed(input.candidate);

@@ -177,4 +177,19 @@ describe('EvalCase and EvalScore contracts', () => {
       pinned: {...score().pinned, extra: true},
     })).toThrow('eval_pinned_unknown_field');
   });
+
+  it('round-trips explicit unmeasured claims without accepting mixed or invented quality values', () => {
+    const operational = score({l1: {status: 'not_measured', reason: 'no_structured_claims'}});
+    expect(parseEvalScore(operational)).toEqual(operational);
+    expect(evalScoreKey(parseEvalScore(operational))).toBe(evalScoreKey(operational));
+    for (const l1 of [
+      {status: 'not_measured', reason: 'no_structured_claims', claimVerifiedRatio: 1},
+      {status: 'not_measured'},
+      {status: 'measured', reason: 'no_structured_claims'},
+      {status: 'not_measured', reason: 'provider_error'},
+      {},
+    ]) {
+      expect(() => parseEvalScore({...operational, l1})).toThrow();
+    }
+  });
 });

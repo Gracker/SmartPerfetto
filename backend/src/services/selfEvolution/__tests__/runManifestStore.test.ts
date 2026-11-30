@@ -14,7 +14,7 @@ import type {
   RunManifestV1,
   SelfEvolutionPersistenceCapability,
 } from '../../../types/selfEvolution';
-import {RunManifestStore, readPersistedRunManifestByRunId} from '../runManifestStore';
+import {RunManifestStore, readPersistedRunManifestByRunId, withPersistedRunManifestReader} from '../runManifestStore';
 
 const scope: RunManifestScope = {
   tenantId: 'tenant-a',
@@ -126,6 +126,21 @@ describe('readPersistedRunManifestByRunId', () => {
     expect(readPersistedRunManifestByRunId({...scope, workspaceId: 'other'}, value.runId, databasePath)).toBeUndefined();
     expect(readPersistedRunManifestByRunId(scope, 'other-run', databasePath)).toBeUndefined();
     expect(diskSnapshot(databasePath)).toEqual(before);
+  });
+
+  it('keeps all source lookups within one snapshot even as the live store changes', () => {
+    const databasePath = temporaryDatabase();
+    const initial = manifest('initial');
+    const later = manifest('later');
+    const store = new RunManifestStore({persistence: persistenceAvailable, databasePath});
+    stores.push(store);
+    store.append(scope, initial);
+    withPersistedRunManifestReader(scope, read => {
+      expect(read(initial.runId)).toEqual(initial);
+      store.append(scope, later);
+      expect(read(later.runId)).toBeUndefined();
+    }, databasePath);
+    expect(readPersistedRunManifestByRunId(scope, later.runId, databasePath)).toEqual(later);
   });
 
   it('includes committed rows still in an active WAL without touching the live database family', () => {

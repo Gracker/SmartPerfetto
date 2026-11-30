@@ -37,10 +37,11 @@ it('detects changes to live memory, SQL fixes and notes without creating missing
   process.env.SMARTPERFETTO_BACKEND_LOG_DIR = path.join(dir, 'logs');
   process.env.SMARTPERFETTO_BACKEND_DATA_DIR = path.join(dir, 'data');
   const scope = {tenantId: 'tenant', workspaceId: 'workspace'};
+  jest.spyOn(noteInjector, 'curatedSkillNotesDir').mockReturnValue(path.join(dir, 'logs', 'curated'));
   try {
     const empty = memoryEvaluationStoreFingerprint(scope);
     expect(fs.readdirSync(dir)).toEqual([]);
-    for (const relative of ['analysis_patterns.json', 'sql_learning/tenant/workspace/error_fix_pairs.json', 'skill_notes/test.notes.json']) {
+    for (const relative of ['analysis_patterns.json', 'sql_learning/tenant/workspace/error_fix_pairs.json', 'curated/test.notes.json']) {
       const file = path.join(dir, 'logs', relative);
       fs.mkdirSync(path.dirname(file), {recursive: true});
       const before = memoryEvaluationStoreFingerprint(scope);
@@ -68,6 +69,7 @@ it('uses the runtime loader proof for curated notes after learning withdrawal, w
   process.env.SMARTPERFETTO_BACKEND_DATA_DIR = path.join(dir, 'data');
   const scope = {tenantId: 'tenant', workspaceId: 'workspace'};
   const curatedDir = path.join(dir, 'curated');
+  jest.spyOn(noteInjector, 'curatedSkillNotesDir').mockReturnValue(curatedDir);
   const runtimeDir = path.join(dir, 'logs', 'skill_notes');
   const note: PersistedSkillNote = {id: 'product-note', failureCategory: 'unknown', evidenceSummary: 'Use SQL evidence',
     candidateKeywords: [], candidateConstraints: '', candidateCriticalTools: [], createdAt: 1, cooldownUntil: 0, byteSize: 16};
@@ -79,14 +81,24 @@ it('uses the runtime loader proof for curated notes after learning withdrawal, w
   const load = noteInjector.loadSkillNotesFromSources;
   const loader = jest.spyOn(noteInjector, 'loadSkillNotesFromSources').mockImplementation(skillId => load(skillId, {curatedDir, runtimeDir}));
   try {
-    expect(() => readAuthoritativeMemoryCatalog(scope, ['skillNotes'], 1000)).toThrow('note_lineage_not_available');
+    expect(readAuthoritativeMemoryCatalog(scope, ['skillNotes'], 1000).map(source => source.ref.id)).toEqual([note.id]);
+    const initialFingerprint = memoryEvaluationStoreFingerprint(scope);
+    fs.writeFileSync(path.join(runtimeDir, 'test.notes.json'), '{quarantined and unreadable');
+    const quarantinedFileRead = jest.spyOn(fs, 'readFileSync');
+    const quarantinedDirectoryRead = jest.spyOn(fs, 'readdirSync');
+    expect(memoryEvaluationStoreFingerprint(scope)).toBe(initialFingerprint);
+    expect(readAuthoritativeMemoryCatalog(scope, ['skillNotes'], 1000).map(source => source.ref.id)).toEqual([note.id]);
+    expect(quarantinedFileRead.mock.calls.some(([file]) => String(file).startsWith(runtimeDir))).toBe(false);
+    expect(quarantinedDirectoryRead.mock.calls.some(([dir]) => String(dir) === runtimeDir)).toBe(false);
+    quarantinedFileRead.mockRestore();
+    quarantinedDirectoryRead.mockRestore();
     withdrawMemoryScope(scope, 'operator', 'reset-learning');
     const catalog = readAuthoritativeMemoryCatalog(scope, ['skillNotes'], 1000);
     expect(catalog).toEqual([expect.objectContaining({origin: 'curated', ref: expect.objectContaining({id: note.id})})]);
     const loaded = load('test', {curatedDir, runtimeDir});
     withMemoryConsumption(scope, () => {
       expect(new noteInjector.SkillNotesBudget({mode: 'full'}).tryConsume('test', loaded)).not.toBeNull();
-      expect(new noteInjector.SkillNotesBudget({mode: 'full'}).tryConsume('test', [loaded[1]])).toBeNull();
+      expect(loaded.some(item => item.id === 'runtime-note')).toBe(false);
     });
     loader.mockReturnValue(JSON.parse(JSON.stringify(loaded.slice(0, 1))));
     expect(readAuthoritativeMemoryCatalog(scope, ['skillNotes'], 1000)).toEqual([]);
@@ -221,7 +233,7 @@ describe('sealed run manifest source trace identity', () => {
   it('fingerprints enterprise memory without changing its DB or creating WAL sidecars', () => {
     enterpriseTrace(null);
     const database = new Database(resolveEnterpriseDbPath());
-    database.exec('CREATE TABLE memory_entries (id TEXT, scope TEXT, content_json TEXT, tenant_id TEXT, workspace_id TEXT)');
+    database.exec('CREATE TABLE memory_entries (id TEXT, scope TEXT, content_json TEXT, tenant_id TEXT, workspace_id TEXT, updated_at INTEGER)');
     database.close();
     jest.mocked(enterpriseKnowledgeStoreEnabled).mockReturnValue(true);
     const before = sourceDatabaseSnapshot();

@@ -104,9 +104,9 @@ treatment entries 一一对应；调用方临时构造的任意 artifact 不能�
 
 ### Pattern memory
 
-完整与 quick 分析路径可以保存有界 pattern。Provenance schema 可以携带 run、session、
-turn 和 trace 内容身份；当前主 runtime 写入 session/turn，并按 `traceFeatures` 相似度和
-可选 `bucketKey` 去重。正向、负向与 quick bucket 分开存储，避免短期经验污染长期结果。
+Pi 可召回已准入的正向、负向与 quick pattern。对应写入仍在隐藏的 OpenAI 和 Claude 回退
+runtime。Pi 当前自动学习的是运行中已执行验证的 SQL 修正经验。旧 pattern 的 provenance
+可以携带 run、session、turn 和 Trace 内容身份，不同类型使用独立存储。
 
 Pattern 的生命周期状态与反馈投影分开持久化。active feedback 仍保留时间语义：
 
@@ -122,7 +122,8 @@ provisional
 私有上下文标记签发学习权限，并绑定 runId（`services/security/durableLearning.ts`）；
 私有、unknown 和回放等没有权限的 run 都不写入。store 在保存时给条目盖准入戳
 `learningAdmission`；读取、合并、淘汰和租户导出只认带戳的条目，没有戳的条目最先被淘汰，
-并随 TTL 过期。SQL 修正对遵循同一规则。私有 run 与公开 run 读取同一批已准入经验。
+并随 TTL 过期。SQL 修正对只召回已准入且在有效期内的记录。来源饱和时保留现有谱系，
+已准入但结构异常的历史条目隔离留存。私有 run 与公开 run 读取同一批已准入经验。
 
 反馈写入按 `(tenantId, workspaceId)` 单写者分配 sequence，先 fsync append-only
 JSONL，再推进 `effective_feedback` 与 dirty-target revision。崩溃不会回滚事实日志；

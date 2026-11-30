@@ -214,10 +214,16 @@ export function createEvaluationRoleProofV2(input: {
       ref => `${ref.category}\0${ref.id}`,
     ),
   );
-  const ambientObserved = normalizeRefs(
-    allManifestRefs(baseProof.injections).filter(ref =>
-      !reservedLogical.has(`${ref.category}\0${ref.id}`)),
-  );
+  // Case retrieval can materialize a result that the adapter later drops.
+  // Only the observed case version belongs in the paired background proof.
+  const ambientRefs = [
+    ...allManifestRefs(baseProof.injections).filter(ref => ref.category !== 'cases'),
+    ...input.exposureReceipt.observed.filter(ref => ref.category === 'cases')
+      .map(({category, id, contentHash}) => ({category, id, contentHash})),
+  ];
+  const ambientObserved = normalizeRefs([...new Map(ambientRefs
+    .filter(ref => !reservedLogical.has(`${ref.category}\0${ref.id}`))
+    .map(ref => [refKey(ref), ref])).values()]);
   const ambientObservedHash = canonicalContentHash(ambientObserved);
   const environmentFingerprint = canonicalContentHash({
     pinned: baseProof.pinned,

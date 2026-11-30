@@ -77,6 +77,7 @@ import {
   loadLearnedSqlFixPairs,
 } from '../../../agentv3/claudeMcpServer';
 import {buildSystemPrompt} from '../../../agentv3/claudeSystemPrompt';
+import {withEvaluationToolHandoff} from '../../../services/selfEvolution/evaluationInjectionContext';
 import { extractFindingsFromText } from '../../../agentv3/claudeFindingExtractor';
 import { isAmbiguousFocusTarget, resolveFocusAppTarget } from '../../focusAppTarget';
 import { registerFocusAppEvidence } from '../../focusAppEvidence';
@@ -1228,7 +1229,7 @@ export function createPiAgentCoreToolFromSharedSpec(
     parameters: createJsonSchemaFromZodRawShape(spec.inputSchema),
     executionMode: spec.concurrency?.mode === 'commutative_read' ? 'parallel' : 'sequential',
     ...(spec.concurrency ? {concurrency: spec.concurrency} : {}),
-    execute: async (toolCallId, params, signal, onUpdate) => {
+    execute: async (toolCallId, params, signal, onUpdate) => withEvaluationToolHandoff(async handoff => {
       if (signal?.aborted) {
         return {
           content: [{ type: 'text', text: 'Tool execution aborted before start.' }],
@@ -1264,12 +1265,14 @@ export function createPiAgentCoreToolFromSharedSpec(
         ),
       });
       onUpdate?.({ type: 'smartperfetto_tool_finished', toolCallId, toolName: spec.name });
+      const content = stringifyPiToolResult(spec.name, result);
+      handoff.commit(content.map(block => block.text));
       return {
-        content: stringifyPiToolResult(spec.name, result),
+        content,
         details: result,
         ...(result.isError === true ? { isError: true } : {}),
       };
-    },
+    }),
   };
 }
 

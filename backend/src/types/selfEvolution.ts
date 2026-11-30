@@ -423,6 +423,17 @@ export interface EvalPinnedEnvironmentV1 {
   overlayGeneration: string;
 }
 
+export interface EvalMeasuredClaimScoreV1 {
+  claimVerifiedRatio: number;
+  unsupportedClaims: number;
+  evidenceAnchors: number;
+}
+
+export type EvalClaimScoreV1 = EvalMeasuredClaimScoreV1 | {
+  status: 'not_measured';
+  reason: 'no_structured_claims';
+};
+
 export interface EvalScoreV1 {
   schemaVersion: 1;
   caseId: string;
@@ -442,11 +453,8 @@ export interface EvalScoreV1 {
     reportContractPass: boolean;
     skillCrashFree: boolean;
   };
-  l1: {
-    claimVerifiedRatio: number;
-    unsupportedClaims: number;
-    evidenceAnchors: number;
-  };
+  /** Legacy measured values stay unchanged; absence of claims is never a zero score. */
+  l1: EvalClaimScoreV1;
   l2?: {
     goldenPointHitRatio: number;
     appliedRubricVersion: string;

@@ -48,7 +48,9 @@ export function recordMemoryExposure(ref: MemoryExposureReference, value: unknow
   scope?: KnowledgeScope, sink: RunManifestAttributionSink | undefined = currentRunManifestAttributionSink()): boolean {
   if (!isMemoryAvailable(ref, scope)) return false;
   const injection = evaluationRef(ref);
-  if (!registerEvaluationInjection({...injection, placement, projectionHash: memoryProjectionHash(value)}).allowed) return false;
+  const toolText = placement.startsWith('system_prompt:') ? undefined
+    : (Array.isArray(value) ? value : [value]).map(item => typeof item === 'string' ? item : JSON.stringify(item));
+  if (!registerEvaluationInjection({...injection, placement, projectionHash: memoryProjectionHash(value), toolText}).allowed) return false;
   recordMemoryConsumption(ref, scope, placement);
   sink?.recordInjection(injection.category, injection.id, injection.contentHash);
   return true;

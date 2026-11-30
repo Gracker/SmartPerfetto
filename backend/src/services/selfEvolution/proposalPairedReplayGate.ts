@@ -20,7 +20,7 @@ import {
   type EvaluationReplayPublishedRecordV1,
 } from './evaluationReplayPublisher';
 import {canonicalContentHash, canonicalJsonString} from './canonicalJson';
-import {parseEvalCase} from './evalContracts';
+import {hasMeasuredEvalClaims, parseEvalCase} from './evalContracts';
 import {
   EvalReplayRunStore,
   type ReplayRunSpecV1,
@@ -521,6 +521,12 @@ function summarizeScorePairs(
   if (pairs.length === 0) {
     throw new Error(`paired_replay_${split}_missing`);
   }
+  const measuredPairs = pairs.map(pair => {
+    if (!hasMeasuredEvalClaims(pair.baseline) || !hasMeasuredEvalClaims(pair.candidate)) {
+      throw new Error('paired_replay_claim_correctness_not_measured');
+    }
+    return {baseline: pair.baseline, candidate: pair.candidate};
+  });
   const availabilityMissing = pairs.some(pair =>
     pair.baseline.availability !== 'available'
     || pair.candidate.availability !== 'available');
@@ -528,22 +534,22 @@ function summarizeScorePairs(
   const l0Regression = pairs.some(pair =>
     l0Passed(pair.baseline) && !l0Passed(pair.candidate));
   const baselineClaimVerifiedRatioMean = mean(
-    pairs.map(pair => pair.baseline.l1.claimVerifiedRatio),
+    measuredPairs.map(pair => pair.baseline.l1.claimVerifiedRatio),
   );
   const candidateClaimVerifiedRatioMean = mean(
-    pairs.map(pair => pair.candidate.l1.claimVerifiedRatio),
+    measuredPairs.map(pair => pair.candidate.l1.claimVerifiedRatio),
   );
   const baselineUnsupportedClaims = sum(
-    pairs.map(pair => pair.baseline.l1.unsupportedClaims),
+    measuredPairs.map(pair => pair.baseline.l1.unsupportedClaims),
   );
   const candidateUnsupportedClaims = sum(
-    pairs.map(pair => pair.candidate.l1.unsupportedClaims),
+    measuredPairs.map(pair => pair.candidate.l1.unsupportedClaims),
   );
   const baselineEvidenceAnchors = sum(
-    pairs.map(pair => pair.baseline.l1.evidenceAnchors),
+    measuredPairs.map(pair => pair.baseline.l1.evidenceAnchors),
   );
   const candidateEvidenceAnchors = sum(
-    pairs.map(pair => pair.candidate.l1.evidenceAnchors),
+    measuredPairs.map(pair => pair.candidate.l1.evidenceAnchors),
   );
   const l1Regression =
     candidateClaimVerifiedRatioMean < baselineClaimVerifiedRatioMean - EPSILON

@@ -30,11 +30,12 @@ identity and server. The endpoints are:
 | `POST /api/memory/withdraw-learning` | Use `{actionId}` to idempotently withdraw the workspace's previous learning generation, including evicted origins |
 | `DELETE /api/memory/:entryId` | Withdraw and delete project memory |
 
-The generation reset covers learned patterns, SQL repairs, and runtime notes. Manual
-ProjectMemory and static product notes remain available; explicit per-ID withdrawals
-still apply to each. Legacy runtime notes have no new-generation admission path:
-after reset, newly written runtime notes also remain excluded until curated through
-the existing workflow. This change does not restore their automatic writing pipeline.
+The generation reset invalidates learned patterns and SQL repairs from earlier
+generations. Manual ProjectMemory and static product notes remain available.
+Legacy runtime notes lack admission and workspace provenance and are excluded
+from injection and the evaluation catalog. Their files remain available for
+manual curation. When a SQL repair reaches the source limit, it retains its full
+lineage and stops absorbing new sources.
 
 Withdrawal authority persists before content cleanup. Repeating a request is safe;
 ordinary memory deletion does not erase withdrawal records. Reads, model dispatch,

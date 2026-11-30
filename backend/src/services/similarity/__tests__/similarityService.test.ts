@@ -190,11 +190,8 @@ describe('trace similarity service', () => {
     const ragStore = new RagStore(path.join(tmpDir, 'rag_store.json'));
     addPublishedCase(library, ragStore);
 
-    const result = createTraceSimilarityService({
-      snapshotRepository: repository,
-      caseLibrary: library,
-      ragStore,
-    }).findSimilarAnalysisResult({
+    const deps = {snapshotRepository: repository, caseLibrary: library, ragStore};
+    const input = {
       scope: {
         tenantId: DEFAULT_TENANT_ID,
         workspaceId: 'workspace-a',
@@ -208,7 +205,10 @@ describe('trace similarity service', () => {
       snapshotId: 'current',
       includeCases: true,
       limit: 5,
-    });
+    };
+    const result = createTraceSimilarityService(deps).findSimilarAnalysisResult(input);
+    const filtered = createTraceSimilarityService({...deps, allowsCase: () => false})
+      .findSimilarAnalysisResult(input);
 
     db.close();
     expect(result).not.toBeNull();
@@ -222,6 +222,8 @@ describe('trace similarity service', () => {
       }),
     ]);
     expect(result?.hints.map(hint => hint.source)).toEqual(['analysis_result_snapshot', 'case_library']);
+    expect(filtered?.caseHints).toEqual([]);
+    expect(filtered?.hints).toEqual(result?.snapshotHints);
     expect(result?.signature.caseQuery).toMatchObject({
       scene: 'scrolling',
       rootCause: 'shader_compile',

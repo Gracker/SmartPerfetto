@@ -198,7 +198,8 @@ evaluatingModules = false;
   load('cli-user/bootstrap.ts').bootstrap({envFile: input.envFile});
 
   load('agentv3/agentMetrics.ts').persistSessionMetrics({sessionId: input.probeId, toolExecutions: []});
-  const note = load('agentv3/selfImprove/skillNotesWriter.ts').writeSkillNote({
+  const {writeSkillNote, readSkillNotesFile} = load('agentv3/selfImprove/skillNotesWriter.ts');
+  const note = writeSkillNote({
     failureCategoryEnum: 'unknown',
     evidenceSummary: 'runtime path probe',
     skillId: input.probeId,
@@ -206,7 +207,8 @@ evaluatingModules = false;
     sourceTurnIndex: 0,
     failureModeHash: 'cafebabe12345678',
   });
-  const notesRead = load('agentv3/selfImprove/skillNotesInjector.ts')
+  const notesReadForCuration = note.ok ? readSkillNotesFile(note.filePath).notes.length : 0;
+  const notesReadForInjection = load('agentv3/selfImprove/skillNotesInjector.ts')
     .loadSkillNotesFromSources(input.probeId, {curatedDir: input.emptyDir}).length;
   const durableLearning = load('services/security/durableLearning.ts');
   const learning = durableLearning.resolveDurableLearningPermission(durableLearning.withDurableLearningPermission(
@@ -221,7 +223,8 @@ evaluatingModules = false;
     importTimeResolutions,
     logRoot: process.env.SMARTPERFETTO_BACKEND_LOG_DIR,
     noteWritten: Boolean(note && note.ok),
-    notesRead,
+    notesReadForCuration,
+    notesReadForInjection,
   }));
   process.exit(0);
 })().catch(err => {
@@ -236,7 +239,8 @@ interface ProbeResult {
   importTimeResolutions: string[];
   logRoot: string;
   noteWritten: boolean;
-  notesRead: number;
+  notesReadForCuration: number;
+  notesReadForInjection: number;
   fatal?: string;
 }
 
@@ -294,7 +298,8 @@ describe('runtime path resolution under the CLI bootstrap order', () => {
     const logRoot = path.join(home, 'runtime', 'logs');
     expect(result.logRoot).toBe(logRoot);
     expect(result.noteWritten).toBe(true);
-    expect(result.notesRead).toBe(1);
+    expect(result.notesReadForCuration).toBe(1);
+    expect(result.notesReadForInjection).toBe(0);
     expect(fs.existsSync(path.join(logRoot, 'metrics', `session_${probeId}_metrics.json`))).toBe(true);
     expect(fs.existsSync(path.join(logRoot, 'skill_notes', `${probeId}.notes.json`))).toBe(true);
     expect(fs.existsSync(path.join(logRoot, 'analysis_patterns.json'))).toBe(true);

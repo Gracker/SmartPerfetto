@@ -133,6 +133,14 @@ describe('M7 paired replay proof binding', () => {
         ],
       });
 
+      const operational = await replayEvidence(cases, candidate, treatment, 'replay-run-operational',
+        {status: 'not_measured', reason: 'no_structured_claims'});
+      try {
+        await expect(evaluateProposalPairedReplay({proposal, candidate, treatment, gateAttempt,
+          replay: operational.replay, cases, store: operational.store, publisher: operational.publisher}))
+          .rejects.toThrow('paired_replay_claim_correctness_not_measured');
+      } finally {operational.close();}
+
       const bad = await replayEvidence(
         cases,
         candidate,

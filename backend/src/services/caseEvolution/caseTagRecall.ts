@@ -16,6 +16,7 @@ export interface CaseTagRecallQuery {
   /** Also recall reviewed cases; published ones rank first on a tie. */
   includeReviewed?: boolean;
   topK?: number;
+  allowsCase?: (node: CaseNode) => boolean;
   /** The trace's detected rendering architecture; required so a caller says whether it knows it. */
   architectureType: string | undefined;
 }
@@ -44,6 +45,7 @@ export function recallCasesByTags(
     if (query.deviceId && caseNode.key?.deviceId !== query.deviceId) continue;
     if (query.cuj && caseNode.key?.cuj !== query.cuj) continue;
     if (!caseAppliesToArchitecture(caseNode, query.architectureType)) continue;
+    if (query.allowsCase && !query.allowsCase(caseNode)) continue;
     let score: number;
     if (wantedTags) {
       const shared = caseNode.tags.filter(tag => wantedTags.has(tag)).length;

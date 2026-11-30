@@ -17,6 +17,7 @@ import type {
   SnapshotAccessScope,
   SnapshotReadOptions,
 } from '../analysisResultSnapshotStore';
+import type {CaseNode} from '../../types/sparkContracts';
 import type { CaseLibrary } from '../caseLibrary';
 import {
   type CaseRecommendationHit,
@@ -33,6 +34,7 @@ export interface TraceSimilarityServiceDeps {
   snapshotRepository: TraceSimilaritySnapshotRepository;
   caseLibrary?: CaseLibrary;
   ragStore?: RagStore;
+  allowsCase?: (node: CaseNode) => boolean;
 }
 
 export interface TraceSimilaritySnapshotRepository {
@@ -153,6 +155,7 @@ function buildCaseHints(input: {
     library: input.deps.caseLibrary,
     ragStore: input.deps.ragStore,
     scope: input.knowledgeScope,
+    allowsCase: input.deps.allowsCase,
   });
   const query = input.signature.caseQuery;
   const hits = retriever.retrieve({

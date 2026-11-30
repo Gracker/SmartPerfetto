@@ -54,57 +54,96 @@ function parseManifest(payload: string): RunManifestV1 {
 export function readPersistedRunManifestByRunId(
   scope: RunManifestScope,
   runId: string,
-  databasePath = userDataPath('self_improve', 'run_manifests.db'),
+  databasePath?: string,
 ): RunManifestV1 | undefined {
-  let snapshot: SqliteReadSnapshot | null = null;
+  return withPersistedRunManifestReader(scope, read => read(runId), databasePath);
+}
+
+/** Lazily opens one scoped snapshot for all lookups in this synchronous read. */
+export function withPersistedRunManifestReader<T>(
+  scope: RunManifestScope,
+  action: (read: (runId: string) => RunManifestV1 | undefined) => T,
+  databasePath = userDataPath('self_improve', 'run_manifests.db'),
+): T {
+  const resources: {snapshot?: SqliteReadSnapshot | null} = {};
+  const cache = new Map<string, RunManifestV1 | undefined>();
+  let readRows: ((runId: string) => PersistedManifestRow[]) | undefined;
+  let opened = false;
   try {
-    snapshot = openSqliteReadSnapshot(databasePath);
-    if (!snapshot) return undefined;
-    const database = snapshot.database;
-    const table = database.prepare("SELECT type FROM sqlite_master WHERE name = 'run_manifests'").get() as {type: string} | undefined;
-    if (!table) return undefined;
-    if (table.type !== 'table') throw new Error('run_manifest_schema_invalid');
-    const rows = database.prepare(`SELECT run_manifest_id, tenant_id, workspace_id, run_id, session_id, sealed_at, manifest_json
-      FROM run_manifests WHERE tenant_id = ? AND workspace_id = ? AND run_id = ?`)
-      .all(scope.tenantId, scope.workspaceId, runId) as Array<{
-        run_manifest_id: string; tenant_id: string; workspace_id: string; run_id: string;
-        session_id: string; sealed_at: number; manifest_json: string;
-      }>;
-    if (!rows.length) return undefined;
-    if (rows.length !== 1) throw new Error('run_manifest_duplicate_run');
-    const row = rows[0];
-    const manifest = parseManifest(row.manifest_json);
-    const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
-    if (manifest?.schemaVersion !== 1 || !text(manifest.runManifestId) || !text(manifest.sessionId) ||
-      manifest.runManifestId !== row.run_manifest_id || manifest.runId !== runId || manifest.runId !== row.run_id ||
-      manifest.sessionId !== row.session_id || !Number.isSafeInteger(manifest.sealedAt) || manifest.sealedAt < 0 ||
-      manifest.sealedAt !== row.sealed_at || manifest.scope?.tenantId !== scope.tenantId ||
-      manifest.scope?.workspaceId !== scope.workspaceId || manifest.scope.tenantId !== row.tenant_id ||
-      manifest.scope.workspaceId !== row.workspace_id || !['fast', 'full', 'auto'].includes(manifest.analysisMode) ||
-      !['quick', 'full'].includes(manifest.resolvedMode) ||
-      (manifest.referenceTraceId !== undefined && !text(manifest.referenceTraceId)) ||
-      !Array.isArray(manifest.capabilityFlags) || !manifest.capabilityFlags.every(text)) {
-      throw new Error('run_manifest_payload_invalid');
-    }
-    const capability = manifest.capabilityManifest;
-    if (capability !== undefined) {
-      if (capability?.schemaVersion !== CAPABILITY_MANIFEST_ATTRIBUTION_SCHEMA_VERSION ||
-        !['ready', 'unavailable', 'failed'].includes(capability.resolution?.status)) {
-        throw new Error('run_manifest_capability_invalid');
+    return action(runId => {
+      try {
+        if (!opened) {
+          resources.snapshot = openSqliteReadSnapshot(databasePath);
+          if (resources.snapshot) readRows = preparePersistedManifestReader(resources.snapshot.database, scope);
+          opened = true;
+        }
+        if (!cache.has(runId)) {
+          cache.set(runId, validatePersistedManifest(readRows?.(runId) ?? [], scope, runId));
+        }
+        return cache.get(runId);
+      } catch {
+        throw new StoreUnreadableError('persisted run manifests');
       }
-      if (capability.resolution.status === 'ready' &&
-        (capability.resolution.manifestSchemaVersion !== CAPABILITY_MANIFEST_SCHEMA_VERSION ||
-          !text(capability.resolution.manifestId) || !/^[a-f0-9]{64}$/.test(capability.resolution.contentHash) ||
-          !/^[a-f0-9]{64}$/.test(capability.resolution.traceFingerprintSha256))) {
-        throw new Error('run_manifest_capability_invalid');
-      }
-    }
-    return manifest;
-  } catch {
-    throw new StoreUnreadableError('persisted run manifests');
+    });
   } finally {
-    try {snapshot?.database.close();} finally {snapshot?.cleanup();}
+    try { resources.snapshot?.database.close(); } finally { resources.snapshot?.cleanup(); }
   }
+}
+
+interface PersistedManifestRow {
+  run_manifest_id: string;
+  tenant_id: string;
+  workspace_id: string;
+  run_id: string;
+  session_id: string;
+  sealed_at: number;
+  manifest_json: string;
+}
+
+function preparePersistedManifestReader(database: Database.Database, scope: RunManifestScope) {
+  const table = database.prepare("SELECT type FROM sqlite_master WHERE name = 'run_manifests'").get() as {type: string} | undefined;
+  if (!table) return undefined;
+  if (table.type !== 'table') throw new Error('run_manifest_schema_invalid');
+  const query = database.prepare(`SELECT run_manifest_id, tenant_id, workspace_id, run_id, session_id, sealed_at, manifest_json
+    FROM run_manifests WHERE tenant_id = ? AND workspace_id = ? AND run_id = ?`);
+  return (runId: string) => query.all(scope.tenantId, scope.workspaceId, runId) as PersistedManifestRow[];
+}
+
+function validatePersistedManifest(
+  rows: PersistedManifestRow[],
+  scope: RunManifestScope,
+  runId: string,
+): RunManifestV1 | undefined {
+  if (!rows.length) return undefined;
+  if (rows.length !== 1) throw new Error('run_manifest_duplicate_run');
+  const row = rows[0];
+  const manifest = parseManifest(row.manifest_json);
+  const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+  if (manifest?.schemaVersion !== 1 || !text(manifest.runManifestId) || !text(manifest.sessionId) ||
+    manifest.runManifestId !== row.run_manifest_id || manifest.runId !== runId || manifest.runId !== row.run_id ||
+    manifest.sessionId !== row.session_id || !Number.isSafeInteger(manifest.sealedAt) || manifest.sealedAt < 0 ||
+    manifest.sealedAt !== row.sealed_at || manifest.scope?.tenantId !== scope.tenantId ||
+    manifest.scope?.workspaceId !== scope.workspaceId || manifest.scope.tenantId !== row.tenant_id ||
+    manifest.scope.workspaceId !== row.workspace_id || !['fast', 'full', 'auto'].includes(manifest.analysisMode) ||
+    !['quick', 'full'].includes(manifest.resolvedMode) ||
+    (manifest.referenceTraceId !== undefined && !text(manifest.referenceTraceId)) ||
+    !Array.isArray(manifest.capabilityFlags) || !manifest.capabilityFlags.every(text)) {
+    throw new Error('run_manifest_payload_invalid');
+  }
+  const capability = manifest.capabilityManifest;
+  if (capability !== undefined) {
+    if (capability?.schemaVersion !== CAPABILITY_MANIFEST_ATTRIBUTION_SCHEMA_VERSION ||
+      !['ready', 'unavailable', 'failed'].includes(capability.resolution?.status)) {
+      throw new Error('run_manifest_capability_invalid');
+    }
+    if (capability.resolution.status === 'ready' &&
+      (capability.resolution.manifestSchemaVersion !== CAPABILITY_MANIFEST_SCHEMA_VERSION ||
+        !text(capability.resolution.manifestId) || !/^[a-f0-9]{64}$/.test(capability.resolution.contentHash) ||
+        !/^[a-f0-9]{64}$/.test(capability.resolution.traceFingerprintSha256))) {
+      throw new Error('run_manifest_capability_invalid');
+    }
+  }
+  return manifest;
 }
 
 export class RunManifestStore {

@@ -438,6 +438,29 @@ function usageUnavailable(receipt: EvaluationUsageReceiptV1): string | undefined
   return undefined;
 }
 
+function scoreClaimVerification(value: ClaimVerificationResult): EvalScoreV1['l1'] {
+  const result = requireRecord(value, 'eval_claim_verification_invalid');
+  if (result.schemaVersion === 'claim_verifier@2') {
+    // Current plain-text results have no declared claims. Admit only the exact
+    // empty producer shape for operational measurement, never a claimed pass.
+    const required = ['schemaVersion', 'status', 'policy', 'passed', 'checkedClaimCount',
+      'unsupportedClaimCount', 'claimResults', 'issues'];
+    requireExactKeys(result, new Set([...required, 'notCheckedReason']), new Set(required),
+      'eval_claim_verification_shape_invalid');
+    requireOptionalNonemptyString(result.notCheckedReason, 'eval_claim_verification_not_checked_reason_invalid');
+    if (result.status !== 'not_checked' || result.policy !== 'record_only' || result.passed !== false
+      || result.checkedClaimCount !== 0 || result.unsupportedClaimCount !== 0
+      || !Array.isArray(result.claimResults) || result.claimResults.length !== 0
+      || !Array.isArray(result.issues) || result.issues.length !== 0) {
+      throw new Error('eval_claim_verification_unmeasured_invalid');
+    }
+    return {status: 'not_measured', reason: 'no_structured_claims'};
+  }
+  const verified = validateClaimVerification(value);
+  return {claimVerifiedRatio: verified.verifiedRatio, unsupportedClaims: verified.unsupportedClaims,
+    evidenceAnchors: verified.evidenceAnchors};
+}
+
 export function scoreFrozenEvaluationArtifacts(
   artifactsValue: FrozenEvaluationArtifactsV1,
 ): EvalScorerResult {
@@ -505,14 +528,7 @@ export function scoreFrozenEvaluationArtifacts(
         frozenArtifactsHash: artifacts.contentHash,
       };
     }
-    const verified = validateClaimVerification(
-      artifacts.claimVerificationResult,
-    );
-    const l1: EvalScoreV1['l1'] = {
-      claimVerifiedRatio: verified.verifiedRatio,
-      unsupportedClaims: verified.unsupportedClaims,
-      evidenceAnchors: verified.evidenceAnchors,
-    };
+    const l1 = scoreClaimVerification(artifacts.claimVerificationResult);
     const score: EvalScoreV1 = immutableCanonicalSnapshot({
       schemaVersion: 1,
       caseId: evalCase.caseId,

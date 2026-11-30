@@ -43,7 +43,9 @@ import type {RunManifestAttributionSink} from '../types/selfEvolution';
 import {canonicalContentHash} from '../services/selfEvolution/canonicalJson';
 import {recordMemoryExposure, sqlMemoryReference} from '../services/selfEvolution/memoryExposure';
 import {patternMemoryContentHash, projectMemoryContentHash} from '../services/selfEvolution/memoryIdentity';
-import {isMemoryAvailable, withMemoryMutation} from '../services/memory/memoryGovernance';
+import {isMemoryAvailable, isMemoryReferenceValid, MAX_MEMORY_SOURCE_RUN_IDS, memoryAvailabilityCheck,
+  parseMemoryAuthorityStamp, withMemoryMutation} from '../services/memory/memoryGovernance';
+import {parseStoredJson, StoreUnreadableError} from '../utils/storedData';
 import {withFilesystemRegistryLockAsync} from '../services/filesystemRegistryLock';
 import {randomUUID} from 'node:crypto';
 import {memoryEvaluationNow, isMemoryEvaluationReadOnly} from '../services/selfEvolution/memoryEvaluationContext';
@@ -57,7 +59,7 @@ import {
   type ReadonlyStrategyRegistrySnapshot,
 } from '../services/selfEvolution/effectiveRuntimeRegistryContext';
 import {
-  commitEvaluationExposureSince,
+  bindEvaluationToolText,
   currentEvaluationInjectionContract,
   discardPendingEvaluationExposures,
   evaluationExposureCursor,
@@ -210,6 +212,7 @@ import {ProjectMemory} from './projectMemory';
 import {CaseLibrary} from '../services/caseLibrary';
 import { createCaseRetriever } from '../services/caseEvolution/caseRecommendationRetriever';
 import { recallCasesByTags } from '../services/caseEvolution/caseTagRecall';
+import {createCaseToolInjection} from '../services/caseEvolution/caseInjection';
 import { CURATED_CASE_STATUSES } from '../types/caseKnowledge';
 import {DEFAULT_DEV_USER_ID, DEFAULT_TENANT_ID, DEFAULT_WORKSPACE_ID} from '../utils/localDevIdentity';
 import { openEnterpriseDb } from '../services/enterpriseDb';
@@ -251,9 +254,6 @@ function tool<Shape extends z.ZodRawShape>(
       } catch (error) {
         if (!(error instanceof IndexGenerationRefused)) throw error;
         result = createRuntimeToolResult(error.refusal.payload, {isError: error.refusal.isError});
-      }
-      if (cursor !== undefined) {
-        commitEvaluationExposureSince(cursor, 'sdk_handoff_observed');
       }
       return result;
     } catch (error) {
@@ -1142,6 +1142,28 @@ interface SqlErrorFixPair {
 /** TTL for error-fix pairs: 30 days. Older pairs may reference outdated schemas. */
 const ERROR_FIX_PAIR_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+function parseSqlFixStore(data: string): unknown[] {
+  try {
+    const value = parseStoredJson<unknown>(data, 'SQL repair memory');
+    if (Array.isArray(value)) return value;
+  } catch { /* Preserve the whole unreadable store; never replace it with an empty one. */ }
+  throw new StoreUnreadableError('SQL repair memory');
+}
+
+/** A malformed row is quarantined in place; its original lineage is never truncated or repaired by a read. */
+function admittedSqlFixPair(value: unknown): SqlErrorFixPair | undefined {
+  if (!isAdmittedLearning(value)) return undefined;
+  const pair = value as SqlErrorFixPair;
+  if (typeof pair.errorSql !== 'string' || !pair.errorSql || typeof pair.errorMessage !== 'string' || !pair.errorMessage ||
+    typeof pair.fixedSql !== 'string' || !pair.fixedSql || !Number.isFinite(pair.timestamp) ||
+    (pair.sourceRunIds !== undefined && !Array.isArray(pair.sourceRunIds))) return undefined;
+  const admission = pair.learningAdmission!;
+  if (admission.memoryAuthority !== undefined && !parseMemoryAuthorityStamp(admission.memoryAuthority)) return undefined;
+  const normalized = {...pair, sourceRunIds: [...new Set([...(pair.sourceRunIds ?? []), admission.runId])],
+    memoryAuthority: admission.memoryAuthority};
+  return isMemoryReferenceValid(sqlMemoryReference(normalized)) ? normalized : undefined;
+}
+
 function sqlErrorLogFile(scope?: KnowledgeScope): string {
   if (!enterpriseKnowledgeStoreEnabled() && !scope) {
     return path.join(sqlErrorLogDir(), 'error_fix_pairs.json');
@@ -1158,23 +1180,26 @@ function sqlErrorLogFile(scope?: KnowledgeScope): string {
 export function loadLearnedSqlFixPairs(
   maxPairs = 10,
   scope?: KnowledgeScope,
+  options: {requireReadable?: boolean} = {},
 ): SqlErrorFixPair[] {
+  const logFile = sqlErrorLogFile(scope);
+  let rows: unknown[];
   try {
-    const logFile = sqlErrorLogFile(scope);
-    if (!fs.existsSync(logFile)) return [];
-    const data = fs.readFileSync(logFile, 'utf-8');
-    const pairs: SqlErrorFixPair[] = JSON.parse(data);
-    const cutoff = memoryEvaluationNow() - ERROR_FIX_PAIR_TTL_MS;
-    // Only return admitted pairs that have successful fixes and are within TTL
-    return pairs
-      .filter(p => p.fixedSql && p.timestamp >= cutoff && isAdmittedLearning(p))
-      .map(p => ({...p, sourceRunIds: p.sourceRunIds ?? [p.learningAdmission!.runId],
-        memoryAuthority: p.learningAdmission!.memoryAuthority}))
-      .filter(p => isMemoryAvailable(sqlMemoryReference(p), scope))
-      .slice(-maxPairs);
-  } catch {
+    rows = parseSqlFixStore(fs.readFileSync(logFile, 'utf-8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    const unreadable = new StoreUnreadableError('SQL repair memory');
+    if (options.requireReadable) throw unreadable;
+    console.warn('[ClaudeMCP] SQL repair memory unavailable:', unreadable.message);
     return [];
   }
+  const cutoff = memoryEvaluationNow() - ERROR_FIX_PAIR_TTL_MS;
+  const available = memoryAvailabilityCheck(scope);
+  return rows.flatMap(row => admittedSqlFixPair(row) ?? [])
+    .filter(pair => pair.timestamp >= cutoff)
+    // Authority failures must refuse the read, not masquerade as an empty corpus.
+    .filter(pair => available(sqlMemoryReference(pair)))
+    .slice(-maxPairs);
 }
 
 async function logSqlErrorFixPair(
@@ -1190,30 +1215,58 @@ async function logSqlErrorFixPair(
   try {
     const logFile = sqlErrorLogFile(scope);
     await withFilesystemRegistryLockAsync(logFile, 'sql_learning_busy', async lease => {
-      let pairs: SqlErrorFixPair[] = [];
+      let pairs: unknown[] = [];
       try {
         const data = await fs.promises.readFile(logFile, 'utf-8');
-        pairs = JSON.parse(data);
-      } catch { /* fresh start */ }
+        pairs = parseSqlFixStore(data);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new StoreUnreadableError('SQL repair memory');
+      }
       // Deduplicate: if an equivalent admitted error+fix pair already exists,
       // update its timestamp instead of appending. An unadmitted pair is never
-      // refreshed, so it ages out.
-      const existingIdx = pairs.findIndex(p => isAdmittedLearning(p) &&
-        isMemoryAvailable(sqlMemoryReference({...p, memoryAuthority: p.learningAdmission?.memoryAuthority}), scope) &&
-        p.errorMessage === pair.errorMessage && p.fixedSql === pair.fixedSql
-      );
-      if (existingIdx >= 0) {
-        const existing = pairs[existingIdx];
-        existing.timestamp = pair.timestamp;
-        existing.sourceRunIds = [...new Set([...(existing.sourceRunIds ??
-          (existing.learningAdmission ? [existing.learningAdmission.runId] : [])), ...pair.sourceRunIds!])];
-      } else {
-        pairs.push({...pair, learningAdmission});
+      // refreshed or promoted into admitted learning.
+      let existingIdx = -1;
+      let mergedSources = pair.sourceRunIds!;
+      for (let index = 0; index < pairs.length; index++) {
+        if (!isAdmittedLearning(pairs[index])) continue;
+        const raw = pairs[index] as SqlErrorFixPair;
+        if (raw.errorSql !== pair.errorSql || raw.errorMessage !== pair.errorMessage || raw.fixedSql !== pair.fixedSql) continue;
+        const existing = admittedSqlFixPair(raw);
+        // Re-creating the same identity with a smaller lineage would discard withdrawal constraints.
+        if (!existing) {
+          console.warn('[ClaudeMCP] SQL repair learning skipped: matching identity has quarantined lineage');
+          return;
+        }
+        if (!isMemoryAvailable(sqlMemoryReference(existing), scope)) continue;
+        mergedSources = [...new Set([...existing.sourceRunIds!, ...pair.sourceRunIds!])];
+        if (mergedSources.length > MAX_MEMORY_SOURCE_RUN_IDS) {
+          console.warn('[ClaudeMCP] SQL repair learning skipped: source lineage capacity reached');
+          return;
+        }
+        existingIdx = index;
+        break;
       }
-      // Keep the last 200 pairs; capacity evicts unadmitted pairs first.
+      const storedRow = existingIdx >= 0
+        ? {...pairs[existingIdx] as SqlErrorFixPair, timestamp: pair.timestamp, sourceRunIds: mergedSources}
+        : {...pair, learningAdmission};
+      const storedPair = admittedSqlFixPair(storedRow);
+      if (!storedPair) throw new Error('sql_learning_candidate_invalid');
+      if (existingIdx >= 0) pairs[existingIdx] = storedRow;
+      else pairs.push(storedRow);
+      // Preserve unresolved admitted lineage. Ordinary unadmitted rows still evict first.
       if (pairs.length > 200) {
-        const unadmitted = pairs.filter(p => !isAdmittedLearning(p));
-        pairs = [...unadmitted, ...pairs.filter(isAdmittedLearning)].slice(-200);
+        const quarantined: unknown[] = [];
+        const admitted: unknown[] = [];
+        const unadmitted: unknown[] = [];
+        for (const row of pairs) {
+          if (!isAdmittedLearning(row)) unadmitted.push(row);
+          else (admittedSqlFixPair(row) ? admitted : quarantined).push(row);
+        }
+        if (quarantined.length >= 200) {
+          console.warn('[ClaudeMCP] SQL repair learning skipped: quarantined store capacity reached');
+          return;
+        }
+        pairs = [...quarantined, ...[...unadmitted, ...admitted].slice(-(200 - quarantined.length))];
       }
       await fs.promises.mkdir(path.dirname(logFile), { recursive: true });
       // Atomic write: write to tmp file, then rename
@@ -1221,7 +1274,7 @@ async function logSqlErrorFixPair(
       await fs.promises.writeFile(tmpFile, JSON.stringify(pairs));
       try {
         withMemoryMutation(() => {
-          if (!admitLearnedEntry(learning, pair.timestamp) || !isMemoryAvailable(sqlMemoryReference(pair), scope)) return;
+          if (!admitLearnedEntry(learning, pair.timestamp) || !isMemoryAvailable(sqlMemoryReference(storedPair), scope)) return;
           lease.assertHeld();
           fs.renameSync(tmpFile, logFile);
         }, scope);
@@ -4321,6 +4374,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
         id,
         contentHash,
         placement: 'mcp:lookup_knowledge',
+        toolText: content,
       });
       if (!decision.allowed) {
         return policyRefusal('continue_without_filtered_knowledge', {
@@ -4439,7 +4493,9 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
           sectionId: hit.sectionId, chunkId: hit.chunkId, relativePath: hit.relativePath,
           lineRange: item.lineRange, excerptComplete: hit.snippetComplete,
         });
-        delivered.push({id, ...item});
+        const projection = {id, ...item};
+        bindEvaluationToolText(decision.pendingSequence, JSON.stringify(projection));
+        delivered.push(projection);
       }
       registerKnowledgeTextForEcho(options.sessionId, delivered.map(item => ({
         knowledgeBaseId: item.knowledgeBaseId, referenceId: item.id, title: item.title,
@@ -4533,6 +4589,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
         part: partNumber, text});
       const decision = registerEvaluationInjection({
         category: 'knowledgeDocs', id: injectionId, contentHash, placement: 'mcp:read_knowledge_section',
+        toolText: [JSON.stringify(reference), text],
       });
       if (!decision.allowed) {
         return policyRefusal(KNOWLEDGE_REFUSAL_ACTIONS.evaluationFiltered,
@@ -5878,12 +5935,14 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
     async ({ tags, app_id, device_id, cuj, include_unpublished, top_k, scene, domain_pack, root_cause, evidence_signatures }) => {
       const library = options.caseLibrary ?? getCaseLibrary();
       const limit = top_k ?? 5;
+      const injection = createCaseToolInjection('mcp:recall_similar_case', runManifestAttributionSink);
 
       if (evidence_signatures && typeof evidence_signatures === 'object') {
         const retriever = createCaseRetriever({
           library,
           ragStore,
           scope: knowledgeScope,
+          allowsCase: injection.allows,
         });
         const effectiveScene = scene || options.sceneType || 'scrolling';
         const effectiveRootCause = root_cause || tags?.[0] || 'unknown';
@@ -5898,6 +5957,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
           topK: limit,
           includeStatuses: include_unpublished ? CURATED_CASE_STATUSES : ['published'],
         });
+        for (const hit of hits) injection.record(hit.caseId, hit);
         return {
           content: [{
             type: 'text' as const,
@@ -5914,7 +5974,9 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
         includeReviewed: include_unpublished,
         topK: limit,
         architectureType: options.cachedArchitecture?.type,
+        allowsCase: injection.allows,
       }, knowledgeScope);
+      for (const hit of hits) injection.record(hit.caseId, hit);
 
       return {
         content: [{
@@ -5964,12 +6026,14 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
       }
 
       try {
+        const injection = createCaseToolInjection('mcp:recall_similar_result', runManifestAttributionSink);
         const service = createTraceSimilarityService({
           snapshotRepository,
           ...(include_cases
             ? {
               caseLibrary: options.caseLibrary ?? getCaseLibrary(),
               ragStore,
+              allowsCase: injection.allows,
             }
             : {}),
         });
@@ -5994,6 +6058,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
             isError: true,
           };
         }
+        for (const hit of result.caseHints) injection.record(hit.sourceId, hit);
         return {
           content: [{
             type: 'text' as const,

@@ -43,6 +43,10 @@ import {
   resolveEvaluationRoleVariant,
 } from '../evaluationTreatment';
 import {RunManifestStore} from '../runManifestStore';
+import {EvalReplayRunStore} from '../evalReplayRunStore';
+import {EvaluationReplayPublisher} from '../evaluationReplayPublisher';
+import {ReplayRunner} from '../replayRunner';
+import {canonicalizeAnalysisResult} from '../../canonicalAnalysisResult';
 import * as finalization from '../../finalizeAnalysisResult';
 
 const persistenceUnavailable: SelfEvolutionPersistenceCapability = {
@@ -66,6 +70,8 @@ const EMPTY_INJECTIONS = {
 };
 
 class FakeOrchestrator extends EventEmitter implements IOrchestrator {
+  constructor(private readonly plainText = false) {super();}
+
   async analyze(
     _query: string,
     sessionId: string,
@@ -90,7 +96,7 @@ class FakeOrchestrator extends EventEmitter implements IOrchestrator {
     }
     commitEvaluationExposureSince(cursor, 'sdk_handoff_observed');
     recordEvaluationObservedTokenDelta(12);
-    return {
+    const result: AnalysisResult = {
       sessionId,
       success: true,
       findings: [],
@@ -117,6 +123,9 @@ class FakeOrchestrator extends EventEmitter implements IOrchestrator {
         issues: [],
       },
     };
+    // Product canonical projection removes legacy verification. Current Pi's
+    // native result likewise supplies no declared claims to replay.
+    return this.plainText ? canonicalizeAnalysisResult(result).result : result;
   }
 
   reset(): void {}
@@ -151,10 +160,7 @@ describe('OrchestratorReplayExecutor', () => {
     fs.rmSync(directory, {recursive: true, force: true});
   });
 
-  it('runs real role-scoped orchestration over a verified trace copy', async () => {
-    // Replay scores the runtime's own claim_verifier@1 result. It never enters the
-    // product finalizer, so the finalizer's review-necessity decision cannot change
-    // a replay score.
+  it.each(['legacy', 'plain_text'])('publishes %s replay evidence through actual orchestration and storage', async mode => {
     const finalize = jest.spyOn(finalization, 'finalizeAnalysisResult');
     const traceSource = path.join(directory, 'source.pftrace');
     const traceBytes = Buffer.from('verified replay trace');
@@ -312,7 +318,7 @@ describe('OrchestratorReplayExecutor', () => {
         traceProcessorCpu: 'sampled_bounded',
         exposure: 'sdk_handoff_observed',
       }),
-      createOrchestrator: () => new FakeOrchestrator(),
+      createOrchestrator: () => new FakeOrchestrator(mode === 'plain_text'),
       createCpuSampler: options => ({
         start: () => options.recordSample(0, {
           platform: process.platform,
@@ -394,6 +400,41 @@ describe('OrchestratorReplayExecutor', () => {
     });
     expect(fs.existsSync(path.join(directory, 'current.pftrace'))).toBe(false);
     expect(finalize).not.toHaveBeenCalled();
-    expect(candidate.artifacts.claimVerificationResult).toMatchObject({schemaVersion: 'claim_verifier@1', passed: true});
+    expect(candidate.artifacts.claimVerificationResult).toMatchObject(mode === 'legacy'
+      ? {schemaVersion: 'claim_verifier@1', passed: true}
+      : {schemaVersion: 'claim_verifier@2', status: 'not_checked', checkedClaimCount: 0});
+
+    const persistent = {...persistenceUnavailable, persistence: 'available' as const, writable: true,
+      dataRoot: directory};
+    const tasks = new EvalReplayRunStore({persistence: persistent, databasePath: path.join(directory, 'tasks.db')});
+    const publisherOptions = {persistence: persistent, evalCaseStore, databasePath: path.join(directory, 'published.db'),
+      // This fresh-run test intentionally has no baseline-cache lookup.
+      resolveBaselineContext: () => {throw new Error('unexpected_baseline_cache_lookup');},
+      isPublicationCommitted: (input: Parameters<EvalReplayRunStore['isPublicationCommitted']>[0]) => tasks.isPublicationCommitted(input)};
+    let publisher = new EvaluationReplayPublisher(publisherOptions);
+    try {
+      const runner = new ReplayRunner({store: tasks, executor, publisher: {
+        publish: input => publisher.publish(input), commitPublication: input => publisher.commitPublication(input),
+        loadPublished: input => publisher.loadPublished(input)}, concurrency: 1, taskTimeoutMs: 10_000,
+        absoluteRunTimeoutMs: 60_000, maxRetries: 0, executionContractFingerprint: canonicalContentHash('current-output-publication')});
+      const replay = await runner.run({scope, cases: [evalCase], pinned, candidateId: artifact.artifactId, treatmentBinding});
+      expect(replay.tasks.map(task => task.state)).toEqual(['completed', 'completed']);
+      expect(replay.attestations[evalCase.caseId]).toBeDefined();
+      if (mode === 'plain_text') {
+        expect(replay.comparisons[evalCase.caseId]).toEqual({status: 'inconclusive', reason: 'claim_correctness_not_measured'});
+      } else expect(replay.comparisons[evalCase.caseId].status).toBe('comparable');
+      publisher.close();
+      publisher = new EvaluationReplayPublisher(publisherOptions);
+      const task = replay.tasks.find(item => item.role === 'candidate')!;
+      const stored = await publisher.loadPublished({scope, resultRef: task.resultRef!});
+      expect(stored?.score.l0.runOk).toBe(true);
+      expect(stored?.score.l3.estimatedTokens).toBe(12);
+      expect(stored?.score.l1).toEqual(mode === 'plain_text'
+        ? {status: 'not_measured', reason: 'no_structured_claims'}
+        : {claimVerifiedRatio: 1, unsupportedClaims: 0, evidenceAnchors: 1});
+      expect(stored?.roleProof.exposureReceipt.observed).toEqual(expect.arrayContaining([
+        expect.objectContaining({id: candidateRef.id, guarantee: 'sdk_handoff_observed'}),
+      ]));
+    } finally {publisher.close(); tasks.close();}
   });
 });

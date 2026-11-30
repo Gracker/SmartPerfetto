@@ -6,11 +6,11 @@
  * Inject skill notes into invoke_skill responses, gated by a per-analysis
  * token budget.
  *
- * Notes from `logs/skill_notes/<skillId>.notes.json` (runtime, written by the
- * review worker) and `backend/skills/curated_skill_notes/<skillId>.notes.json`
+ * Notes from `backend/skills/curated_skill_notes/<skillId>.notes.json`
  * (curated baseline, promoted by humans + checked into git) get prepended to
  * the invoke_skill text content. The agent reads them as context but the
- * downstream JSON payload is unchanged.
+ * downstream JSON payload is unchanged. Legacy runtime files have no verified
+ * owner/public-run provenance and remain available only for manual curation.
  *
  * Budget rules follow docs/architecture/self-improving-design.md "Skill Notes":
  *   full path:    1500 tokens total / 200 per skill / once per (analysis, skill)
@@ -28,7 +28,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   readSkillNotesFile,
-  runtimeSkillNotesDir,
   type SkillNotesFile,
   type PersistedSkillNote,
 } from './skillNotesWriter';
@@ -54,6 +53,7 @@ export const QUICK_PATH_DEFAULT_TOTAL_TOKENS = 0;
 export const QUICK_PATH_MAX_TOTAL_TOKENS = 100;
 
 const DEFAULT_CURATED_NOTES_DIR = path.join(__dirname, '..', '..', '..', 'skills', 'curated_skill_notes');
+export function curatedSkillNotesDir(): string {return DEFAULT_CURATED_NOTES_DIR;}
 
 // Provenance comes from the loader path, never a field from note JSON.
 const productNoteOrigins = new WeakMap<object, string>();
@@ -207,6 +207,7 @@ export class SkillNotesBudget {
         contentHash: skillNoteContentHash(note),
         projectionHash: canonicalContentHash(renderNote(note)),
         placement: `skill:${skillId}`,
+        toolText: renderNote(note),
       });
       sink?.recordInjection(
         'skillNotes',
@@ -244,14 +245,14 @@ function renderNote(note: PersistedSkillNote): string {
 }
 
 export interface NoteSourceOptions {
-  /** Override for tests. */
+  /** Legacy option retained for callers; unverified runtime files are never read for injection. */
   runtimeDir?: string;
+  /** Override the product curated source for tests. */
   curatedDir?: string;
 }
 
 /**
- * Load curated + runtime notes for a skill. Curated entries are listed first
- * so they take precedence under tight budgets.
+ * Load curated notes and the current verified treatment for a skill.
  */
 export function loadSkillNotes(
   skillId: string,
@@ -271,23 +272,15 @@ export function loadSkillNotesFromSources(
   skillId: string,
   opts: NoteSourceOptions = {},
 ): PersistedSkillNote[] {
-  const runtimeDir = opts.runtimeDir ?? runtimeSkillNotesDir();
-  const curatedDir = opts.curatedDir ?? DEFAULT_CURATED_NOTES_DIR;
-
-  const merged: PersistedSkillNote[] = [];
-  for (const dir of [curatedDir, runtimeDir]) {
-    if (!fs.existsSync(dir)) continue;
-    const file = path.join(dir, `${skillId}.notes.json`);
-    if (!fs.existsSync(file)) continue;
-    const parsed: SkillNotesFile = readSkillNotesFile(file);
-    if (dir === curatedDir) {
-      for (const note of parsed.notes) productNoteOrigins.set(note, skillNoteContentHash(note));
-    }
-    merged.push(...parsed.notes);
-  }
-  // Dedupe by note id so a curated copy of the same note doesn't double up.
+  const curatedDir = opts.curatedDir ?? curatedSkillNotesDir();
+  const file = path.join(curatedDir, `${skillId}.notes.json`);
+  if (!fs.existsSync(file)) return [];
+  const parsed: SkillNotesFile = readSkillNotesFile(file);
+  for (const note of parsed.notes) productNoteOrigins.set(note, skillNoteContentHash(note));
+  // Source filenames and JSON labels cannot admit a legacy runtime note.
+  // Keep those files intact for the separate human-curation workflow.
   const seen = new Set<string>();
-  const deduplicated = merged.filter(n => {
+  const deduplicated = parsed.notes.filter(n => {
     if (seen.has(n.id)) return false;
     seen.add(n.id);
     return true;
