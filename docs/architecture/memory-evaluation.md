@@ -4,12 +4,71 @@
 
 ```bash
 npm --prefix backend run memory:evaluate:smoke
+npm --prefix backend run memory:evaluate -- bootstrap bootstrap-request.json bootstrap.json
+npm --prefix backend run memory:evaluate -- doctor doctor-request.json doctor.json
+npm --prefix backend run memory:evaluate -- train doctor-request.json training.json
 npm --prefix backend run memory:evaluate -- catalog catalog-request.json catalog.json
 npm --prefix backend run memory:evaluate -- prepare spec.json plan.json
 npm --prefix backend run memory:evaluate -- run plan.json result.json
 ```
 
 `prepare` 只校验并冻结实验（包括当前真实存储的指纹）；`run` 会真实调用 plan 固定的 Provider，消耗其预算。输出文件采用排他创建，不覆盖旧证据。请为每次执行使用新输出路径。没有可持久化的包外数据目录时，`run` 返回 `memory_evaluation_NOT_AVAILABLE_persistent_external_data_root`，不会降级为临时成功结果。外部目录配置沿用 [Self-Evolution](../getting-started/self-evolution.md)。
+
+## 首次准备与隔离
+
+`bootstrap/doctor/train` 是完整源码 checkout 的维护者入口，不是安装包的 `smp` 命令。先用现有 `npm --prefix backend run trace:materialize` 准备仓库语料；缺少语料时明确返回不可用，不生成替代 Trace。
+
+实验进程必须显式配置绝对路径：
+
+| 配置 | 位置 |
+|---|---|
+| `SMARTPERFETTO_BACKEND_DATA_DIR` | 实验根内的数据目录 |
+| `SMARTPERFETTO_BACKEND_LOG_DIR` | 实验根内的日志和学习记录目录 |
+| `SMARTPERFETTO_ENTERPRISE_DB_PATH` | 实验根内的数据库文件 |
+| `UPLOAD_DIR`、`SMARTPERFETTO_TRACE_UPLOAD_DIR` | 实验根内的上传根和 Trace 目录 |
+| `PROVIDER_DATA_DIR_OVERRIDE` | 实验根之外、已经存在的 Provider 目录 |
+
+实验根必须与源码根分离；检查会解析符号链接及尚未创建路径的既有祖先。不会复制 Provider 密钥或更改活跃 Provider。仅改数据根不够：模式、SQL 修正和运行时笔记沿用独立日志根。
+
+`bootstrap-request.json` 包含 `scope: {tenantId, workspaceId}` 和 `experimentRoot`。固定清单在 `backend/tests/e2e/memory-evaluation-fixtures/manifest.json`，输出 `receipt` 与单独的 `oracleReview`：
+
+- train：`system-scheduling-evidence`，原始家族 `android-scroll-customer`。
+- validation：`lock-held-ownership`，原始家族 `android-startup-heavy`。
+- holdout：`memory-gc-pressure`，原始家族 `android-startup-light`。
+
+来源关系取自真实 catalog，base、overlay、合并产物和构建记录分别核对。合并产物 SHA 在版本化清单中固定；`case.json` 的 overlay SHA 不能替代它。重复导入幂等，内容变化或同 ID 冲突会拒绝。三个家族仍共享生成器和 processor revision；来源内容隔离不代表 SQL schema 知识或统计分布独立。
+
+Oracle 的数值来自已提交的构造场景，随输出给出只读 SQL，需用固定 processor 与人工复核。它不会写入问题或 `groundTruth`，不成为自动答案评分。
+
+## 训练与前置诊断
+
+`doctor-request.json` 包含：
+
+```json
+{
+  "scope": {"tenantId": "default-dev-tenant", "workspaceId": "default-workspace"},
+  "experimentRoot": "/absolute/path/to/experiment",
+  "bootstrapReceipt": {},
+  "categories": ["patterns"],
+  "candidate": [],
+  "scoringClockMs": 0,
+  "budget": {"schemaVersion": 1, "maxTokens": 150000, "maxToolCalls": 20, "maxWallclockMs": 240000, "maxTraceProcessorCpuMs": 30000}
+}
+```
+
+把 `bootstrapReceipt` 替换为 bootstrap 输出的完整 `receipt`，把评分时钟设为本次冻结时的 epoch 毫秒；上述预算只是可调整示例。`candidate` 必须明确选择目录中的 ref 子集；空数组表示候选策略不注入任何指定记忆。可选 `providerId` 必须与训练时当前活跃 Provider 一致。
+
+没有 `sourceRunId` 时，doctor 检查训练前置，返回 `trainingReady`；它不调用模型，`providerReadiness: configuration_only` 不证明网络或凭证服务可用。工具清单尚未观测，不填写假 hash。Token 是响应后观测，CPU 是采样限制，不是硬费用上限。
+
+`train` 只支持默认本地 owner，复用真实 CLI 的 fresh-session、full、源码关闭、无私有知识的分析入口，在评测只读上下文之外执行一次。它不制造 LearningAdmission，也不保证一定产生记忆。普通 CLI 的默认 manifest store 可能仅在内存；此入口在同进程读取真实封存对象，并在完整公开运行、来源指纹和配置均匹配后追加到持久 store，不从侧写文件重建，不初始化 legacy migration。
+
+训练查询要求实际读取当前 Trace；若运行时意图没有触发来源探测，缺少 ready 指纹就停止并报告来源不可用，不重试。超时、失败、私有结果或 pin 漂移也不会成为成功训练。
+
+训练完成后，将真实 `training.json.runId` 填入 doctor 请求的 `sourceRunId`，更新评分时钟，再运行 doctor。它重新核对实际用例、public/completed 状态、封存 manifest、当前配置和每条记忆的训练来源。没有合法记忆时 `replayReady` 为 false，不能升级旧记录绕过拒绝。
+
+只有 `replayReady: true` 才将输出的 `spec` 保存为 `spec.json`，继续 `prepare → run`。pins 来自真实源运行，标为 `source_run_observed`；未来每次 replay 的环境证明仍是最终依据，动态工具集合改变可使首个付费运行变成 inconclusive。最小两份评测用例需要 8 次分析执行，重试为零。
+
+所有带输出路径的命令在解析和检查之前排他预留结果文件；前置失败也保留脱敏原因。doctor/train 不就绪退出码为 2。SQLite 来源检查复用临时快照以保留已提交 WAL 且不改源文件；大型数据库的快照成本尚未评测。
 
 ## 输入与前置条件
 

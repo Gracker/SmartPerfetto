@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {backendDataPath, backendLogPath} from '../../runtimePaths';
-import {openEnterpriseDbReadOnly} from '../enterpriseDb';
+import {resolveEnterpriseDbPath} from '../enterpriseDb';
+import {openSqliteReadSnapshot} from '../../utils/sqliteReadSnapshot';
 import {enterpriseKnowledgeStoreEnabled, resolveKnowledgeScope, type KnowledgeScope} from '../scopedKnowledgeStore';
 import {listMemoryWithdrawals} from '../memory/memoryGovernance';
 import {parseStoredJson} from '../../utils/storedData';
@@ -15,11 +16,12 @@ import {canonicalContentHash} from './canonicalJson';
 import {readRecallablePatternInventory, patternMemoryReference} from '../../agentv3/analysisPatternMemory';
 import {ProjectMemory} from '../../agentv3/projectMemory';
 import {loadLearnedSqlFixPairs} from '../../agentv3/claudeMcpServer';
-import {loadSkillNotesFromSources} from '../../agentv3/selfImprove/skillNotesInjector';
-import {runtimeSkillNotesDir, readSkillNotesFile} from '../../agentv3/selfImprove/skillNotesWriter';
+import {loadSkillNotesFromSources, isProductSkillNote, skillNoteReference} from '../../agentv3/selfImprove/skillNotesInjector';
+import {runtimeSkillNotesDir} from '../../agentv3/selfImprove/skillNotesWriter';
 import {isMemoryAvailable} from '../memory/memoryGovernance';
 import {patternMemoryContentHash, sqlFixMemoryContentHash, skillNoteMemoryContentHash} from './memoryIdentity';
 import {withMemoryEvaluationSnapshot} from './memoryEvaluationContext';
+import {readPersistedRunManifestByRunId} from './runManifestStore';
 
 function fileHash(file: string): string | null {
   if (!fs.existsSync(file)) return null;
@@ -38,13 +40,14 @@ export function memoryEvaluationStoreFingerprint(scope: KnowledgeScope): string 
   const dbAuthority = enterpriseKnowledgeStoreEnabled();
   let dbRecords: unknown = null;
   if (dbAuthority) {
-    const db = openEnterpriseDbReadOnly();
+    const snapshot = openSqliteReadSnapshot(resolveEnterpriseDbPath());
     try {
+      const db = snapshot?.database;
       if (db) dbRecords = db.prepare(`SELECT id, scope, content_json FROM memory_entries
         WHERE tenant_id = ? AND workspace_id = ?
           AND (scope LIKE 'pattern-memory:%' OR scope LIKE 'memory:%') ORDER BY id`)
         .all(owner.tenantId, owner.workspaceId);
-    } finally { db?.close(); }
+    } finally {try {snapshot?.database.close();} finally {snapshot?.cleanup();}}
   }
   const supersede = backendDataPath('self_improve', 'supersede.db');
   return canonicalContentHash({dbAuthority, dbRecords,
@@ -74,20 +77,28 @@ export function readAuthoritativeMemoryCatalog(
   if (!categories.length || categories.some(category => !['patterns', 'skillNotes'].includes(category))
     || new Set(categories).size !== categories.length) throw new Error('memory_evaluation_categories_invalid');
   const owner = resolveKnowledgeScope(scope);
-  const db = openEnterpriseDbReadOnly();
+  const snapshot = openSqliteReadSnapshot(resolveEnterpriseDbPath());
+  const db = snapshot?.database;
   const result: AuthoritativeMemorySource[] = [];
   const tracesForRuns = (runIds: string[], provenance: readonly import('../../agentv3/types').PatternProvenance[] = []) => {
     if (!runIds.length) throw new Error('memory_evaluation_source_lineage_not_available');
     return [...new Set(runIds.flatMap(runId => {
       const recorded = provenance.filter(item => item.sourceRunId === runId || item.analysisRunId === runId)
-        .flatMap(item => item.traceContentHash && /^[a-f0-9]{64}$/.test(item.traceContentHash) ? [item.traceContentHash] : []);
-      const row = db?.prepare(`SELECT t.sha256 FROM analysis_runs r
+        .flatMap(item => item.traceContentHash === undefined ? [] : [item.traceContentHash]);
+      const row = db?.prepare(`SELECT t.sha256, r.session_id AS sessionId FROM analysis_runs r
         JOIN analysis_sessions s ON s.id=r.session_id AND s.tenant_id=r.tenant_id AND s.workspace_id=r.workspace_id
         JOIN trace_assets t ON t.id=s.trace_id AND t.tenant_id=s.tenant_id AND t.workspace_id=s.workspace_id
-        WHERE r.id=? AND r.tenant_id=? AND r.workspace_id=?`).get(runId, owner.tenantId, owner.workspaceId) as {sha256: string} | undefined;
-      if (row?.sha256 && /^[a-f0-9]{64}$/.test(row.sha256)) recorded.push(row.sha256);
+        WHERE r.id=? AND r.tenant_id=? AND r.workspace_id=?`).get(runId, owner.tenantId, owner.workspaceId) as {sha256: string | null; sessionId: string} | undefined;
+      if (row?.sha256 != null) recorded.push(row.sha256);
+      const manifest = readPersistedRunManifestByRunId(owner, runId);
+      if (manifest && row && manifest.sessionId !== row.sessionId) throw new Error('memory_evaluation_source_lineage_conflict');
+      const resolution = manifest?.capabilityManifest?.resolution;
+      if (resolution?.status === 'ready') recorded.push(resolution.traceFingerprintSha256);
+      if (recorded.some(hash => !/^[a-f0-9]{64}$/.test(hash))) throw new Error('memory_evaluation_source_lineage_invalid');
       if (!recorded.length) throw new Error('memory_evaluation_source_lineage_not_available');
-      return recorded;
+      const hashes = [...new Set(recorded)];
+      if (hashes.length !== 1) throw new Error('memory_evaluation_source_lineage_conflict');
+      return hashes;
     }))].sort();
   };
   try {
@@ -127,13 +138,11 @@ export function readAuthoritativeMemoryCatalog(
           ? fs.readdirSync(dir).filter(file => file.endsWith('.notes.json')) : []))].sort();
         for (const file of fileNames) {
           const skillId = file.slice(0, -'.notes.json'.length);
-          const curatedFile = path.join(curatedDir, file);
-          const curated = fs.existsSync(curatedFile) ? readSkillNotesFile(curatedFile).notes : [];
           for (const note of loadSkillNotesFromSources(skillId, {curatedDir, runtimeDir})) {
-            if (note.cooldownUntil > scoringClockMs || !isMemoryAvailable({kind: 'skill_note', id: note.id}, scope)) continue;
+            if (note.cooldownUntil > scoringClockMs || !isMemoryAvailable(skillNoteReference(note), scope)) continue;
             const contentHash = skillNoteMemoryContentHash(note);
             const ref = {category: 'skillNotes' as const, id: note.id, contentHash};
-            if (curated.some(item => item.id === note.id && skillNoteMemoryContentHash(item) === contentHash)) {
+            if (isProductSkillNote(note)) {
               const sourceRunIds = note.sourceSessionId && db
                 ? db.prepare('SELECT id FROM analysis_runs WHERE tenant_id=? AND workspace_id=? AND session_id=? ORDER BY id')
                   .all(owner.tenantId, owner.workspaceId, note.sourceSessionId).map(row => (row as {id: string}).id) : [];
@@ -152,5 +161,5 @@ export function readAuthoritativeMemoryCatalog(
       return [...unique.values()].sort((a, b) => a.ref.category.localeCompare(b.ref.category) || a.ref.id.localeCompare(b.ref.id)
         || a.ref.contentHash.localeCompare(b.ref.contentHash));
     });
-  } finally {db?.close();}
+  } finally {try {snapshot?.database.close();} finally {snapshot?.cleanup();}}
 }

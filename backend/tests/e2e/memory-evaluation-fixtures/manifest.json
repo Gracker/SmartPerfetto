@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "datasetId": "memory-slice-window-v1",
+  "createdAt": "2026-11-30T00:00:00.000Z",
+  "cases": [
+    {
+      "caseId": "memory-slice-window-v1-train",
+      "split": "train",
+      "catalogCaseId": "system-scheduling-evidence",
+      "outputSha256": "48d3d08a3ff80c92b69503228d253f40503da7550fc42f1a600fb09e99108417",
+      "analysisMode": "fast",
+      "question": "slice_window_evidence_v1",
+      "oracle": {
+        "selector": {
+          "processName": "com.smartperfetto.fixture",
+          "threadName": "main",
+          "sliceName": "SmartPerfetto::CASE::system-scheduling-evidence"
+        },
+        "expectedDurationNs": "33000000"
+      }
+    },
+    {
+      "caseId": "memory-slice-window-v1-validation",
+      "split": "validation",
+      "catalogCaseId": "lock-held-ownership",
+      "outputSha256": "febe99c953b111c72a37fa640b8cafad33866e6fff436a45a3d352f62a8f8819",
+      "analysisMode": "fast",
+      "question": "slice_window_evidence_v1",
+      "oracle": {
+        "selector": {
+          "processName": "com.smartperfetto.fixture",
+          "threadName": "main",
+          "sliceName": "ProviderLock_lock_acquire"
+        },
+        "expectedDurationNs": "280000000"
+      }
+    },
+    {
+      "caseId": "memory-slice-window-v1-holdout",
+      "split": "holdout",
+      "catalogCaseId": "memory-gc-pressure",
+      "outputSha256": "909c9f32f81ae6a1a32e841f1bedb3a7dc88c485b612e791c94f7becbd01b09b",
+      "analysisMode": "fast",
+      "question": "slice_window_evidence_v1",
+      "oracle": {
+        "selector": {
+          "processName": "com.smartperfetto.fixture",
+          "threadName": "RenderThread",
+          "sliceName": "Alloc young concurrent copying GC"
+        },
+        "expectedDurationNs": "19000000"
+      }
+    }
+  ]
+}

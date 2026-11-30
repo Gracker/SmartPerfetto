@@ -3,13 +3,18 @@
 // This file is part of SmartPerfetto. See LICENSE for details.
 
 import {afterEach, describe, expect, it} from '@jest/globals';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import Database from '../../sqliteDatabase';
 
 import type {
   RunManifestScope,
   RunManifestV1,
   SelfEvolutionPersistenceCapability,
 } from '../../../types/selfEvolution';
-import {RunManifestStore} from '../runManifestStore';
+import {RunManifestStore, readPersistedRunManifestByRunId} from '../runManifestStore';
 
 const scope: RunManifestScope = {
   tenantId: 'tenant-a',
@@ -71,9 +76,103 @@ function manifest(
 }
 
 const stores: RunManifestStore[] = [];
+const directories: string[] = [];
+
+function temporaryDatabase(): string {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'persisted-run-manifest-'));
+  directories.push(directory);
+  return path.join(directory, 'run_manifests.db');
+}
+
+function diskSnapshot(databasePath: string) {
+  return fs.readdirSync(path.dirname(databasePath)).sort().map(file => {
+    const full = path.join(path.dirname(databasePath), file);
+    return {file, hash: createHash('sha256').update(fs.readFileSync(full)).digest('hex'), mtime: fs.statSync(full).mtimeMs};
+  });
+}
+
+function persist(databasePath: string, value: RunManifestV1): void {
+  const store = new RunManifestStore({persistence: persistenceAvailable, databasePath});
+  try {store.append(scope, value);} finally {store.close();}
+}
 
 afterEach(() => {
   stores.splice(0).forEach(store => store.close());
+  directories.splice(0).forEach(directory => fs.rmSync(directory, {recursive: true, force: true}));
+});
+
+describe('readPersistedRunManifestByRunId', () => {
+  it('does not create missing files or initialize a database without the manifest table', () => {
+    const databasePath = temporaryDatabase();
+    const absentParent = path.join(path.dirname(databasePath), 'absent', 'run_manifests.db');
+    expect(readPersistedRunManifestByRunId(scope, 'missing', absentParent)).toBeUndefined();
+    expect(diskSnapshot(databasePath)).toEqual([]);
+    const database = new Database(databasePath);
+    database.exec('CREATE TABLE unrelated (id TEXT)');
+    database.close();
+    const before = diskSnapshot(databasePath);
+    expect(readPersistedRunManifestByRunId(scope, 'missing', databasePath)).toBeUndefined();
+    expect(diskSnapshot(databasePath)).toEqual(before);
+  });
+
+  it('reads immutable sealed evidence by owner and run without changing database bytes or sidecars', () => {
+    const databasePath = temporaryDatabase();
+    const value = manifest('readonly');
+    persist(databasePath, value);
+    const before = diskSnapshot(databasePath);
+    const read = readPersistedRunManifestByRunId(scope, value.runId, databasePath);
+    expect(read).toEqual(value);
+    expect(Object.isFrozen(read)).toBe(true);
+    expect(readPersistedRunManifestByRunId({...scope, workspaceId: 'other'}, value.runId, databasePath)).toBeUndefined();
+    expect(readPersistedRunManifestByRunId(scope, 'other-run', databasePath)).toBeUndefined();
+    expect(diskSnapshot(databasePath)).toEqual(before);
+  });
+
+  it('includes committed rows still in an active WAL without touching the live database family', () => {
+    const databasePath = temporaryDatabase();
+    const value = manifest('active-wal');
+    const store = new RunManifestStore({persistence: persistenceAvailable, databasePath});
+    stores.push(store);
+    store.append(scope, value);
+    expect(fs.statSync(`${databasePath}-wal`).size).toBeGreaterThan(0);
+    const before = diskSnapshot(databasePath);
+    expect(readPersistedRunManifestByRunId(scope, value.runId, databasePath)).toEqual(value);
+    expect(diskSnapshot(databasePath)).toEqual(before);
+  });
+
+  it.each([
+    ['invalid JSON', '{"secret":"never expose this"'],
+    ['invalid payload', '{}'],
+    ['wrong owner', JSON.stringify({...manifest('invalid'), scope: {...scope, workspaceId: 'other'}})],
+    ['wrong run', JSON.stringify({...manifest('invalid'), runId: 'other-run'})],
+    ['wrong session', JSON.stringify({...manifest('invalid'), sessionId: 'other-session'})],
+    ['wrong seal', JSON.stringify({...manifest('invalid'), sealedAt: 11})],
+    ['wrong capability', JSON.stringify({...manifest('invalid'), capabilityManifest: {schemaVersion: 'forged'}})],
+  ])('rejects %s without exposing stored content or mutating it', (_label, payload) => {
+    const databasePath = temporaryDatabase();
+    const value = manifest('invalid');
+    persist(databasePath, value);
+    const database = new Database(databasePath);
+    database.prepare('UPDATE run_manifests SET manifest_json = ?').run(payload);
+    database.close();
+    const before = diskSnapshot(databasePath);
+    expect(() => readPersistedRunManifestByRunId(scope, value.runId, databasePath))
+      .toThrow('persisted run manifests could not be read');
+    expect(diskSnapshot(databasePath)).toEqual(before);
+  });
+
+  it('rejects an existing corrupt database or incompatible table instead of treating it as missing', () => {
+    const databasePath = temporaryDatabase();
+    fs.writeFileSync(databasePath, 'not a SQLite database');
+    expect(() => readPersistedRunManifestByRunId(scope, 'run', databasePath)).toThrow('could not be read');
+    fs.unlinkSync(databasePath);
+    const database = new Database(databasePath);
+    database.exec('CREATE TABLE run_manifests (run_id TEXT)');
+    database.close();
+    const before = diskSnapshot(databasePath);
+    expect(() => readPersistedRunManifestByRunId(scope, 'run', databasePath)).toThrow('could not be read');
+    expect(diskSnapshot(databasePath)).toEqual(before);
+  });
 });
 
 describe('RunManifestStore', () => {

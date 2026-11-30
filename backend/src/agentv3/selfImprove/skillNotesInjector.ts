@@ -57,8 +57,11 @@ const DEFAULT_CURATED_NOTES_DIR = path.join(__dirname, '..', '..', '..', 'skills
 
 // Provenance comes from the loader path, never a field from note JSON.
 const productNoteOrigins = new WeakMap<object, string>();
-function skillNoteReference(note: PersistedSkillNote): MemoryReference {
-  return productNoteOrigins.get(note) === skillNoteContentHash(note)
+export function isProductSkillNote(note: PersistedSkillNote): boolean {
+  return productNoteOrigins.get(note) === skillNoteContentHash(note);
+}
+export function skillNoteReference(note: PersistedSkillNote): MemoryReference {
+  return isProductSkillNote(note)
     ? productSkillNoteReference(note.id) : {kind: 'skill_note', id: note.id};
 }
 /** Preserve loader provenance through unchanged registry copies only. */
