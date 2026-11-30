@@ -11,6 +11,7 @@
  * - Intelligent context summarization for LLM
  */
 
+import {copyMemoryResultStamp} from '../../services/memory/memoryGovernance';
 import { uuidv4 } from '../../utils/uuid';
 import crypto from 'crypto';
 import {
@@ -657,7 +658,9 @@ export class EnhancedSessionContext {
     for (let i = this.turns.length - 1; i >= 0; i--) {
       const turn = this.turns[i];
       if (!turn.completed || !turn.result) continue;
-      turn.result = { ...turn.result, ...patch };
+      const projected = { ...turn.result, ...patch };
+      copyMemoryResultStamp(turn.result, projected);
+      turn.result = projected;
       return;
     }
   }

@@ -148,8 +148,10 @@ function makeEdge(overrides: Partial<CaseEdge> = {}): CaseEdge {
   };
 }
 
+const governanceDataBefore = process.env.SMARTPERFETTO_BACKEND_DATA_DIR;
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'enterprise-knowledge-scope-'));
+  process.env.SMARTPERFETTO_BACKEND_DATA_DIR = path.join(tmpDir, 'data');
   dbPath = path.join(tmpDir, 'enterprise.sqlite');
   delete process.env.SMARTPERFETTO_OIDC_ISSUER_URL;
   delete process.env.SMARTPERFETTO_OIDC_CLIENT_ID;
@@ -165,6 +167,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (governanceDataBefore === undefined) delete process.env.SMARTPERFETTO_BACKEND_DATA_DIR;
+  else process.env.SMARTPERFETTO_BACKEND_DATA_DIR = governanceDataBefore;
   restoreEnvValue(ENTERPRISE_FEATURE_FLAG_ENV, originalEnv.enterprise);
   restoreEnvValue(ENTERPRISE_DB_PATH_ENV, originalEnv.enterpriseDbPath);
   restoreEnvValue(ENTERPRISE_MIGRATION_PHASE_ENV, originalEnv.migrationPhase);

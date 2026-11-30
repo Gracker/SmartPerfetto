@@ -102,6 +102,16 @@ jest.mock('fs', () => {
   };
 });
 
+// Store mechanics use mocked files; withdrawal/dispatch integration has real-file tests.
+jest.mock('../../services/memory/memoryGovernance', () => ({
+  isMemoryAvailable: () => true,
+  memoryAvailabilityCheck: () => () => true,
+  captureMemoryAuthority: () => ({authorityId: 'a'.repeat(64), revision: 0}),
+  isMemoryAuthorityCurrent: () => true,
+  recordMemoryConsumption: () => {},
+  withMemoryWrite: async (write: () => unknown) => write(),
+}));
+
 jest.mock('../../services/filesystemRegistryLock', () => ({
   withFilesystemRegistryLockAsync: jest.fn(
     async (
@@ -138,6 +148,8 @@ import {
 } from '../analysisPatternMemory';
 import { bucketPackageDomain } from '../../services/caseEvolution/domainBucket';
 import { canonicalContentHash } from '../../services/selfEvolution/canonicalJson';
+import {patternMemoryContentHash} from '../../services/selfEvolution/memoryIdentity';
+import * as evaluationInjection from '../../services/selfEvolution/evaluationInjectionContext';
 import {resolveDurableLearningPermission, withDurableLearningPermission} from '../../services/security/durableLearning';
 import {NO_PRIVATE_CONTEXT} from '../../services/security/analysisPrivateContext';
 
@@ -611,18 +623,27 @@ describe('buildPatternContextSection', () => {
       matchCount: 2,
     }]);
 
-    const section = buildPatternContextSection(['arch:Standard', 'scene:scrolling']);
-    expect(section).toBeDefined();
-    expect(section).toContain('历史分析经验');
-    expect(section).toContain('scrolling');
-    expect(section).toContain('RenderThread blocking');
-    const renderedContribution = section?.split('\n\n')[2];
-    expect(renderedContribution).toBeDefined();
-    expect(mockRecordRunManifestInjection).toHaveBeenCalledWith(
-      'patterns',
-      'pat-1',
-      canonicalContentHash(renderedContribution),
-    );
+    const registration = jest.spyOn(evaluationInjection, 'registerEvaluationInjection');
+    try {
+      const section = buildPatternContextSection(['arch:Standard', 'scene:scrolling']);
+      expect(section).toBeDefined();
+      expect(section).toContain('历史分析经验');
+      expect(section).toContain('scrolling');
+      expect(section).toContain('RenderThread blocking');
+      const renderedContribution = section?.split('\n\n')[2];
+      expect(renderedContribution).toBeDefined();
+      expect(mockRecordRunManifestInjection).toHaveBeenCalledWith(
+        'patterns',
+        'pat-1',
+        patternMemoryContentHash(mockPatterns[0]),
+      );
+      expect(registration).toHaveBeenCalledWith(expect.objectContaining({
+        category: 'patterns', id: 'pat-1', placement: 'system_prompt:pattern_memory',
+        contentHash: patternMemoryContentHash(mockPatterns[0]),
+        projectionHash: canonicalContentHash(renderedContribution),
+      }));
+      expect(patternMemoryContentHash(mockPatterns[0])).not.toBe(canonicalContentHash(renderedContribution));
+    } finally {registration.mockRestore();}
   });
 });
 
@@ -646,18 +667,27 @@ describe('buildNegativePatternSection', () => {
       matchCount: 0,
     }]);
 
-    const section = buildNegativePatternSection(['arch:Standard', 'scene:scrolling']);
-    expect(section).toBeDefined();
-    expect(section).toContain('历史踩坑记录');
-    expect(section).toContain('避免');
-    expect(section).toContain('替代方案');
-    const renderedContribution = section?.split('\n\n')[2];
-    expect(renderedContribution).toBeDefined();
-    expect(mockRecordRunManifestInjection).toHaveBeenCalledWith(
-      'patterns',
-      'neg-1',
-      canonicalContentHash(renderedContribution),
-    );
+    const registration = jest.spyOn(evaluationInjection, 'registerEvaluationInjection');
+    try {
+      const section = buildNegativePatternSection(['arch:Standard', 'scene:scrolling']);
+      expect(section).toBeDefined();
+      expect(section).toContain('历史踩坑记录');
+      expect(section).toContain('避免');
+      expect(section).toContain('替代方案');
+      const renderedContribution = section?.split('\n\n')[2];
+      expect(renderedContribution).toBeDefined();
+      expect(mockRecordRunManifestInjection).toHaveBeenCalledWith(
+        'patterns',
+        'neg-1',
+        patternMemoryContentHash(mockNegativePatterns[0]),
+      );
+      expect(registration).toHaveBeenCalledWith(expect.objectContaining({
+        category: 'patterns', id: 'neg-1', placement: 'system_prompt:negative_pattern_memory',
+        contentHash: patternMemoryContentHash(mockNegativePatterns[0]),
+        projectionHash: canonicalContentHash(renderedContribution),
+      }));
+      expect(patternMemoryContentHash(mockNegativePatterns[0])).not.toBe(canonicalContentHash(renderedContribution));
+    } finally {registration.mockRestore();}
   });
 });
 
@@ -1218,7 +1248,8 @@ describe('learning admission', () => {
 
     for (const bucket of [mockPatterns, mockNegativePatterns, mockQuickPatterns]) {
       expect(bucket).toEqual([expect.objectContaining({learningAdmission: {version: 1, basis: 'public_run',
-        runId: 'run-public-learning', admittedAt: expect.any(Number)}})]);
+        runId: 'run-public-learning', admittedAt: expect.any(Number),
+        memoryAuthority: {authorityId: 'a'.repeat(64), revision: 0}}})]);
     }
   });
 

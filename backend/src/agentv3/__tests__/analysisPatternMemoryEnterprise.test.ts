@@ -94,8 +94,10 @@ function readPositiveBucket(scope: KnowledgeScope): AnalysisPatternEntry[] {
   )?.record ?? [];
 }
 
+const governanceDataBefore = process.env.SMARTPERFETTO_BACKEND_DATA_DIR;
 beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pattern-memory-enterprise-'));
+  process.env.SMARTPERFETTO_BACKEND_DATA_DIR = path.join(tempDir, 'data');
   process.env[ENTERPRISE_FEATURE_FLAG_ENV] = 'true';
   process.env[ENTERPRISE_MIGRATION_PHASE_ENV] = 'cutover';
   process.env[ENTERPRISE_MIGRATION_CUTOVER_CONFIRMED_ENV] = 'true';
@@ -104,6 +106,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (governanceDataBefore === undefined) delete process.env.SMARTPERFETTO_BACKEND_DATA_DIR;
+  else process.env.SMARTPERFETTO_BACKEND_DATA_DIR = governanceDataBefore;
   restoreEnv(ENTERPRISE_FEATURE_FLAG_ENV, originalEnv.enterprise);
   restoreEnv(ENTERPRISE_MIGRATION_PHASE_ENV, originalEnv.migrationPhase);
   restoreEnv(ENTERPRISE_MIGRATION_CUTOVER_CONFIRMED_ENV, originalEnv.cutoverConfirmed);
@@ -209,7 +213,7 @@ describe('analysis pattern memory enterprise buckets', () => {
       'new-a',
       0.95,
       {learning: resolveDurableLearningPermission(
-        withDurableLearningPermission({runId: 'run-public-learning'}, NO_PRIVATE_CONTEXT))!, knowledgeScope: scopeA},
+        withDurableLearningPermission({...scopeA, runId: 'run-public-learning'}, NO_PRIVATE_CONTEXT))!, knowledgeScope: scopeA},
     );
 
     const bucketA = readPositiveBucket(scopeA);

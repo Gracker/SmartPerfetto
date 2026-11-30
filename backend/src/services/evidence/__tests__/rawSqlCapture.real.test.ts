@@ -19,6 +19,7 @@ import {prepareAnalysisRunTraceProcessorLeases, type AnalysisRunTraceProcessorLe
 import {DEFAULT_DEV_USER_ID, DEFAULT_TENANT_ID, DEFAULT_WORKSPACE_ID} from '../../../utils/localDevIdentity';
 import {resolveRuntimeTurnPolicy} from '../../../agentRuntime/runtimeTurnPolicy';
 import {RuntimeExecutionGuard, type RuntimeExecutionLease} from '../../../agentRuntime/runtimeExecutionGuard';
+import {withMemoryConsumption} from '../../memory/memoryGovernance';
 import {createRuntimeRunAuthorization} from '../../../agentRuntime/runAuthorizationFence';
 import {buildAnalysisContextAuthorizationFingerprint} from '../../resolvedAnalysisContext';
 import {getDefaultCodebaseRegistry, resetDefaultCodebaseRegistryForTests} from '../../codebase/defaultCodebaseServices';
@@ -264,6 +265,9 @@ describe('pinned native raw SQL -> MCP capture -> numeric proof', () => {
       const scope = {tenantId: DEFAULT_TENANT_ID, workspaceId: DEFAULT_WORKSPACE_ID, userId: DEFAULT_DEV_USER_ID};
       const runId = randomUUID();
       const sessionId = randomUUID();
+      const runService = service;
+      await withMemoryConsumption({...scope, runId}, async () => {
+      const service = runService;
       const controller = executionLease = new RuntimeExecutionGuard().begin({runtime: 'openai-agents-sdk', sessionId, runId});
       // The R7 run has no private selection. Its real factory fence is public;
       // enforced describes private context, not permission to read this Trace.
@@ -562,6 +566,7 @@ describe('pinned native raw SQL -> MCP capture -> numeric proof', () => {
         // pin, then exercises the synchronous store-refusal boundary.
         const rejectedRunId = randomUUID();
         const rejectedSessionId = randomUUID();
+        await withMemoryConsumption({...scope, runId: rejectedRunId}, async () => {
         const rejectedExecution = new RuntimeExecutionGuard().begin({runtime: 'openai-agents-sdk',
           sessionId: rejectedSessionId, runId: rejectedRunId});
         const rejectedAuthorization = createRuntimeRunAuthorization({options: {}, executionLease: rejectedExecution});
@@ -601,6 +606,7 @@ describe('pinned native raw SQL -> MCP capture -> numeric proof', () => {
           acquire.mockRestore(); create.mockRestore(); initialize.mockRestore(); markFailed.mockRestore();
           rejectedGroup.release(); rejectedExecution.settle();
         }
+        });
         expect(getTraceProcessorLeaseStore().getLeaseById(scope, entry.lease.id)?.holderCount).toBe(1);
       }
       leases.release();
@@ -620,7 +626,8 @@ describe('pinned native raw SQL -> MCP capture -> numeric proof', () => {
       const uiStatus = await fetch(`http://127.0.0.1:${sharedPort}/status`);
       expect(uiStatus.ok).toBe(true);
       expect((await uiStatus.arrayBuffer()).byteLength).toBeGreaterThan(0);
-      expect((await service.query(traceId, `SELECT dur FROM slice ${filter}`)).rows).toEqual([[duration]]);
+      expect((await service!.query(traceId, `SELECT dur FROM slice ${filter}`)).rows).toEqual([[duration]]);
+      });
     } finally {
       leases?.release();
       executionLease?.settle();

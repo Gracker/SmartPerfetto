@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2024-2026 Gracker (Chris)
+// This file is part of SmartPerfetto. See LICENSE for details.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {backendDataPath, backendLogPath} from '../../runtimePaths';
+import {openEnterpriseDbReadOnly} from '../enterpriseDb';
+import {enterpriseKnowledgeStoreEnabled, resolveKnowledgeScope, type KnowledgeScope} from '../scopedKnowledgeStore';
+import {listMemoryWithdrawals} from '../memory/memoryGovernance';
+import {parseStoredJson} from '../../utils/storedData';
+import {canonicalContentHash} from './canonicalJson';
+
+import {readRecallablePatternInventory, patternMemoryReference} from '../../agentv3/analysisPatternMemory';
+import {ProjectMemory} from '../../agentv3/projectMemory';
+import {loadLearnedSqlFixPairs} from '../../agentv3/claudeMcpServer';
+import {loadSkillNotesFromSources} from '../../agentv3/selfImprove/skillNotesInjector';
+import {runtimeSkillNotesDir, readSkillNotesFile} from '../../agentv3/selfImprove/skillNotesWriter';
+import {isMemoryAvailable} from '../memory/memoryGovernance';
+import {patternMemoryContentHash, sqlFixMemoryContentHash, skillNoteMemoryContentHash} from './memoryIdentity';
+import {withMemoryEvaluationSnapshot} from './memoryEvaluationContext';
+
+function fileHash(file: string): string | null {
+  if (!fs.existsSync(file)) return null;
+  return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+function notesHash(dir: string): unknown {
+  if (!fs.existsSync(dir)) return null;
+  return fs.readdirSync(dir).filter(file => file.endsWith('.notes.json')).sort()
+    .map(file => [file, fileHash(path.join(dir, file))]);
+}
+
+/** Read-only fingerprint of the actual stores, not a caller's claim about its selection. */
+export function memoryEvaluationStoreFingerprint(scope: KnowledgeScope): string {
+  const owner = resolveKnowledgeScope(scope);
+  const dbAuthority = enterpriseKnowledgeStoreEnabled();
+  let dbRecords: unknown = null;
+  if (dbAuthority) {
+    const db = openEnterpriseDbReadOnly();
+    try {
+      if (db) dbRecords = db.prepare(`SELECT id, scope, content_json FROM memory_entries
+        WHERE tenant_id = ? AND workspace_id = ?
+          AND (scope LIKE 'pattern-memory:%' OR scope LIKE 'memory:%') ORDER BY id`)
+        .all(owner.tenantId, owner.workspaceId);
+    } finally { db?.close(); }
+  }
+  const supersede = backendDataPath('self_improve', 'supersede.db');
+  return canonicalContentHash({dbAuthority, dbRecords,
+    legacy: dbAuthority ? null : ['analysis_patterns.json', 'analysis_negative_patterns.json',
+      'analysis_quick_patterns.json', 'analysis_project_memory.json'].map(file => [file, fileHash(backendLogPath(file))]),
+    sql: fileHash(backendLogPath('sql_learning', owner.tenantId, owner.workspaceId, 'error_fix_pairs.json')),
+    runtimeNotes: notesHash(backendLogPath('skill_notes')),
+    curatedNotes: notesHash(path.join(__dirname, '..', '..', '..', 'skills', 'curated_skill_notes')),
+    supersede: [fileHash(supersede), fileHash(`${supersede}-wal`)],
+    withdrawals: listMemoryWithdrawals(scope)});
+}
+
+export type MemoryEvaluationCategory = 'patterns' | 'skillNotes';
+export interface AuthoritativeMemorySource {
+  ref: import('./evaluationInjectionContext').EvaluationInjectionRefV1;
+  origin: 'curated' | 'public_run';
+  sourceRunIds: string[];
+  sourceTraceHashes: string[];
+}
+
+/** A missing source is a prerequisite failure, never permission to relabel learned content curated. */
+export function readAuthoritativeMemoryCatalog(
+  scope: KnowledgeScope,
+  categories: readonly MemoryEvaluationCategory[],
+  scoringClockMs: number,
+): AuthoritativeMemorySource[] {
+  if (!categories.length || categories.some(category => !['patterns', 'skillNotes'].includes(category))
+    || new Set(categories).size !== categories.length) throw new Error('memory_evaluation_categories_invalid');
+  const owner = resolveKnowledgeScope(scope);
+  const db = openEnterpriseDbReadOnly();
+  const result: AuthoritativeMemorySource[] = [];
+  const tracesForRuns = (runIds: string[], provenance: readonly import('../../agentv3/types').PatternProvenance[] = []) => {
+    if (!runIds.length) throw new Error('memory_evaluation_source_lineage_not_available');
+    return [...new Set(runIds.flatMap(runId => {
+      const recorded = provenance.filter(item => item.sourceRunId === runId || item.analysisRunId === runId)
+        .flatMap(item => item.traceContentHash && /^[a-f0-9]{64}$/.test(item.traceContentHash) ? [item.traceContentHash] : []);
+      const row = db?.prepare(`SELECT t.sha256 FROM analysis_runs r
+        JOIN analysis_sessions s ON s.id=r.session_id AND s.tenant_id=r.tenant_id AND s.workspace_id=r.workspace_id
+        JOIN trace_assets t ON t.id=s.trace_id AND t.tenant_id=s.tenant_id AND t.workspace_id=s.workspace_id
+        WHERE r.id=? AND r.tenant_id=? AND r.workspace_id=?`).get(runId, owner.tenantId, owner.workspaceId) as {sha256: string} | undefined;
+      if (row?.sha256 && /^[a-f0-9]{64}$/.test(row.sha256)) recorded.push(row.sha256);
+      if (!recorded.length) throw new Error('memory_evaluation_source_lineage_not_available');
+      return recorded;
+    }))].sort();
+  };
+  try {
+    return withMemoryEvaluationSnapshot({scoringClockMs, corpusHash: '0'.repeat(64)}, () => {
+      if (categories.includes('patterns')) {
+        for (const entry of readRecallablePatternInventory(scope)) {
+          const sourceRunIds = [...patternMemoryReference(entry).sourceRunIds ?? []].sort();
+          result.push({ref: {category: 'patterns', id: entry.id, contentHash: patternMemoryContentHash(entry)},
+            origin: 'public_run', sourceRunIds,
+            sourceTraceHashes: tracesForRuns(sourceRunIds, [...entry.provenanceHistory ?? [], ...entry.provenance ? [entry.provenance] : []])});
+        }
+        // The current runtime can recall these entries, but their legacy shape has no origin attestation.
+        const projects = enterpriseKnowledgeStoreEnabled()
+          ? (db?.prepare(`SELECT content_json FROM memory_entries WHERE tenant_id=? AND workspace_id=?
+              AND scope LIKE 'memory:%' ORDER BY id`).all(owner.tenantId, owner.workspaceId) ?? []).map(row => {
+              const envelope = parseStoredJson<{kind: string; record: import('../../types/sparkContracts').ProjectMemoryEntry}>(
+                (row as {content_json: string}).content_json, 'project memory catalog');
+              if (envelope.kind !== 'project_memory' || !envelope.record?.entryId) throw new Error('memory_evaluation_project_store_unreadable');
+              return envelope.record;
+            })
+          : new ProjectMemory(backendLogPath('analysis_project_memory.json'))
+            .recallProjectMemory({topK: Number.MAX_SAFE_INTEGER}, scope).map(hit => hit.entry);
+        if (projects.some(entry => !entry.unsupportedReason && isMemoryAvailable({kind: 'project_memory', id: entry.entryId}, scope))) {
+          throw new Error('memory_evaluation_project_lineage_not_available');
+        }
+        for (const pair of loadLearnedSqlFixPairs(200, scope)) {
+          const sourceRunIds = [...pair.sourceRunIds ?? []].sort();
+          const contentHash = sqlFixMemoryContentHash(pair);
+          result.push({ref: {category: 'patterns', id: `sql_fix:${contentHash}`, contentHash}, origin: 'public_run',
+            sourceRunIds, sourceTraceHashes: tracesForRuns(sourceRunIds)});
+        }
+      }
+      if (categories.includes('skillNotes')) {
+        const curatedDir = path.join(__dirname, '..', '..', '..', 'skills', 'curated_skill_notes');
+        const runtimeDir = runtimeSkillNotesDir();
+        const fileNames = [...new Set([curatedDir, runtimeDir].flatMap(dir => fs.existsSync(dir)
+          ? fs.readdirSync(dir).filter(file => file.endsWith('.notes.json')) : []))].sort();
+        for (const file of fileNames) {
+          const skillId = file.slice(0, -'.notes.json'.length);
+          const curatedFile = path.join(curatedDir, file);
+          const curated = fs.existsSync(curatedFile) ? readSkillNotesFile(curatedFile).notes : [];
+          for (const note of loadSkillNotesFromSources(skillId, {curatedDir, runtimeDir})) {
+            if (note.cooldownUntil > scoringClockMs || !isMemoryAvailable({kind: 'skill_note', id: note.id}, scope)) continue;
+            const contentHash = skillNoteMemoryContentHash(note);
+            const ref = {category: 'skillNotes' as const, id: note.id, contentHash};
+            if (curated.some(item => item.id === note.id && skillNoteMemoryContentHash(item) === contentHash)) {
+              const sourceRunIds = note.sourceSessionId && db
+                ? db.prepare('SELECT id FROM analysis_runs WHERE tenant_id=? AND workspace_id=? AND session_id=? ORDER BY id')
+                  .all(owner.tenantId, owner.workspaceId, note.sourceSessionId).map(row => (row as {id: string}).id) : [];
+              if (note.sourceSessionId && !sourceRunIds.length) throw new Error('memory_evaluation_note_lineage_not_available');
+              result.push({ref, origin: 'curated', sourceRunIds,
+                sourceTraceHashes: sourceRunIds.length ? tracesForRuns(sourceRunIds) : []});
+            } else {
+              // Legacy runtime notes have only a session id, no public-run admission or complete source set.
+              // Resolving one trace would not prove all sources; do not upgrade them by an input declaration.
+              throw new Error('memory_evaluation_note_lineage_not_available');
+            }
+          }
+        }
+      }
+      const unique = new Map(result.map(source => [`${source.ref.category}\0${source.ref.id}\0${source.ref.contentHash}`, source]));
+      return [...unique.values()].sort((a, b) => a.ref.category.localeCompare(b.ref.category) || a.ref.id.localeCompare(b.ref.id)
+        || a.ref.contentHash.localeCompare(b.ref.contentHash));
+    });
+  } finally {db?.close();}
+}

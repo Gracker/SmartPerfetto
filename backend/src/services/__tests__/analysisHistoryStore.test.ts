@@ -10,6 +10,7 @@ import path from 'path';
 import {AnalysisHistoryStore, type AnalysisHistoryScope} from '../analysisHistoryStore';
 import {toAnalysisHistoryTurn} from '../../agentRuntime/analysisHistory';
 import {applyEnterpriseMinimalSchema} from '../enterpriseSchema';
+import {bindMemoryResult, captureMemoryAuthority, withMemoryConsumption} from '../memory/memoryGovernance';
 
 let db: Database.Database;
 const scope: AnalysisHistoryScope = {tenantId: 't', workspaceId: 'w', userId: 'alice', sessionId: 's', traceId: 'trace', runId: 'run'};
@@ -40,6 +41,16 @@ describe('analysis history archive', () => {
     first.append(scope, entry());
     expect(new AnalysisHistoryStore(db).list(scope)).toEqual([entry()]);
     expect(new AnalysisHistoryStore(db).list(scope)[0]).not.toHaveProperty('witness');
+  });
+
+  it('persists the original memory authority without restamping old rows', () => {
+    const issued = withMemoryConsumption(scope, () => bindMemoryResult({message: 'new analysis'}));
+    const fresh = toAnalysisHistoryTurn({id: 'run', turnIndex: 0, traceId: 'trace', timestamp: 1, query: 'why', result: issued});
+    const store = new AnalysisHistoryStore(db);
+    store.append(scope, fresh);
+    expect(new AnalysisHistoryStore(db).list(scope)[0].memoryAuthority).toEqual(captureMemoryAuthority(scope));
+    store.append(scope, entry());
+    expect(new AnalysisHistoryStore(db).list(scope)[0]).not.toHaveProperty('memoryAuthority');
   });
 
   it('retains the original source partition and complete selectors without manufacturing missing fingerprints', () => {

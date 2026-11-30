@@ -28,6 +28,8 @@ import {createLoopbackServerFixture} from '../../../tests/helpers/loopbackServer
 const loopbackServers = createLoopbackServerFixture();
 
 const originalEnv = {
+  migrationPhase: process.env.SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE,
+  backendDataDir: process.env.SMARTPERFETTO_BACKEND_DATA_DIR,
   enterprise: process.env[ENTERPRISE_FEATURE_FLAG_ENV],
   trustedHeaders: process.env.SMARTPERFETTO_SSO_TRUSTED_HEADERS,
   enterpriseDbPath: process.env[ENTERPRISE_DB_PATH_ENV],
@@ -41,6 +43,7 @@ let server: Awaited<ReturnType<typeof loopbackServers.listen>>;
 
 beforeEach(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-routes-test-'));
+  process.env.SMARTPERFETTO_BACKEND_DATA_DIR = path.join(tmpDir, 'data');
   memory = new ProjectMemory(path.join(tmpDir, 'memory.json'));
   app = express();
   app.use(express.json({limit: '5mb'}));
@@ -51,6 +54,8 @@ beforeEach(async () => {
 afterEach(async () => {
   await loopbackServers.close();
   jest.restoreAllMocks();
+  restoreEnvValue('SMARTPERFETTO_BACKEND_DATA_DIR', originalEnv.backendDataDir);
+  restoreEnvValue('SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE', originalEnv.migrationPhase);
   restoreEnvValue(ENTERPRISE_FEATURE_FLAG_ENV, originalEnv.enterprise);
   restoreEnvValue('SMARTPERFETTO_SSO_TRUSTED_HEADERS', originalEnv.trustedHeaders);
   restoreEnvValue(ENTERPRISE_DB_PATH_ENV, originalEnv.enterpriseDbPath);
@@ -83,7 +88,7 @@ function ssoHeaders(
     .set('X-SmartPerfetto-SSO-Tenant-Id', 'tenant-a')
     .set('X-SmartPerfetto-SSO-Workspace-Id', 'workspace-a')
     .set('X-SmartPerfetto-SSO-Roles', input.role ?? 'workspace_admin')
-    .set('X-SmartPerfetto-SSO-Scopes', input.scopes ?? 'audit:read');
+    .set('X-SmartPerfetto-SSO-Scopes', input.scopes ?? 'audit:read,self_evolution:curate');
 }
 
 function readEnterpriseAuditActions(dbPath: string): string[] {
@@ -144,6 +149,26 @@ describe('POST /api/memory/sweep-confirm', () => {
         userId: 'memory-admin',
       },
     );
+  });
+});
+
+describe('memory write permissions', () => {
+  it('does not let an audit-only identity mutate memory', async () => {
+    process.env[ENTERPRISE_FEATURE_FLAG_ENV] = 'true';
+    process.env.SMARTPERFETTO_SSO_TRUSTED_HEADERS = 'true';
+    process.env[ENTERPRISE_DB_PATH_ENV] = path.join(tmpDir, 'enterprise.sqlite');
+    delete process.env.SMARTPERFETTO_API_KEY;
+    for (const req of [
+      request(server).post('/api/memory/sweep-confirm'),
+      request(server).post('/api/memory/promote'),
+      request(server).post('/api/memory/patterns/entry/withdraw'),
+      request(server).post('/api/memory/withdraw-learning'),
+      request(server).delete('/api/memory/entry'),
+    ]) {
+      const res = await ssoHeaders(req, {role: 'analyst', scopes: 'audit:read'}).send({});
+      expect(res.status).toBe(403);
+      expect(res.body.details).toContain('self_evolution:curate');
+    }
   });
 });
 
@@ -270,9 +295,12 @@ describe('POST /api/memory/promote', () => {
     expect(res.status).toBe(200);
     expect(res.body.entry.scope).toBe('world');
     expect(res.body.entry.promotionPolicy.trigger).toBe('reviewer_approval');
+    expect(res.body.entry.promotionPolicy.reviewer).not.toBe(REVIEWER_POLICY.reviewer);
+    expect(res.body.entry.promotionPolicy.promotedAt).toBeGreaterThan(REVIEWER_POLICY.promotedAt);
   });
 
   it('records enterprise audit events for promotion and deletion', async () => {
+    process.env.SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE = 'retired';
     const dbPath = path.join(tmpDir, 'enterprise.sqlite');
     process.env[ENTERPRISE_FEATURE_FLAG_ENV] = 'true';
     process.env.SMARTPERFETTO_SSO_TRUSTED_HEADERS = 'true';
@@ -351,5 +379,36 @@ describe('DELETE /api/memory/:entryId', () => {
   it('returns 404 for unknown entryId', async () => {
     const res = await request(server).delete('/api/memory/missing');
     expect(res.status).toBe(404);
+  });
+});
+
+describe('POST /api/memory/patterns/:entryId/withdraw', () => {
+  it('binds withdrawal to authenticated scope and actor, ignoring body provenance', async () => {
+    process.env[ENTERPRISE_FEATURE_FLAG_ENV] = 'true';
+    process.env.SMARTPERFETTO_SSO_TRUSTED_HEADERS = 'true';
+    process.env[ENTERPRISE_DB_PATH_ENV] = path.join(tmpDir, 'enterprise.sqlite');
+    delete process.env.SMARTPERFETTO_API_KEY;
+    const withdraw = jest.spyOn(patternMemory, 'withdrawAnalysisPattern').mockReturnValue({
+      kind: 'pattern', id: 'pat-1', actor: 'memory-admin', tenantId: 'tenant-a',
+      workspaceId: 'workspace-a', withdrawnAt: Date.now(), revision: 1,
+    });
+    const response = await ssoHeaders(request(server).post('/api/memory/patterns/pat-1/withdraw'))
+      .send({actor: 'forged', sourceRunIds: ['foreign-run']});
+    expect(response.status).toBe(200);
+    expect(withdraw).toHaveBeenCalledWith('pat-1', {
+      tenantId: 'tenant-a', workspaceId: 'workspace-a', userId: 'memory-admin',
+    }, 'memory-admin');
+  });
+});
+
+describe('POST /api/memory/withdraw-learning', () => {
+  it('requires an idempotency action id and reuses its committed revision', async () => {
+    const missing = await request(server).post('/api/memory/withdraw-learning').send({});
+    expect(missing.status).toBe(400);
+    const first = await request(server).post('/api/memory/withdraw-learning').send({actionId: 'withdraw-session-1'});
+    const retry = await request(server).post('/api/memory/withdraw-learning').send({actionId: 'withdraw-session-1'});
+    expect(first.status).toBe(200);
+    expect(retry.body.revision).toBe(first.body.revision);
+    expect((await request(server).get('/api/memory/withdrawals')).body.count).toBe(1);
   });
 });

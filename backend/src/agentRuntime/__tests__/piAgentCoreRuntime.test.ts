@@ -2847,7 +2847,7 @@ describe('experimental Pi agent-core runtime contract', () => {
       });
 
     try {
-      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(0);
       expect(secondError).toBeDefined();
       expect(secondError!.message).toMatch(/already in progress/i);
       const resultPromise = Promise.race([

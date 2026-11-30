@@ -97,6 +97,7 @@ function parseRoleContract(
     reservedTreatmentNamespace: value.reservedTreatmentNamespace,
     expectedMaterializedRefs: value.expectedMaterializedRefs,
     expectedObservedRefs: value.expectedObservedRefs,
+    ...(value.optionalObservedRefs ? {optionalObservedRefs: value.optionalObservedRefs} : {}),
     forbiddenObservedRefs: value.forbiddenObservedRefs,
   });
   if (normalized.contractHash !== value.contractHash) {

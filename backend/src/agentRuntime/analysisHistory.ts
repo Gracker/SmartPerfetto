@@ -2,6 +2,8 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {isMemoryAuthorityCurrent, readMemoryResultStamp, recordMemoryHistoryUse, type MemoryAuthority} from '../services/memory/memoryGovernance';
+
 import type {AnalysisOptions} from '../agent/core/orchestratorTypes';
 import type {OutputLanguage} from '../agentv3/outputLanguage';
 import {renderRequiredLocalizedStrategyTemplate} from '../agentv3/localizedStrategyTemplate';
@@ -39,6 +41,8 @@ export interface AnalysisHistoryTurn {
   sourceDerived?: boolean;
   /** Original run's source authorization partition; never filled from a later run. */
   analysisContextFingerprint?: string;
+  /** Original run authority only; internal history metadata, never model evidence. */
+  memoryAuthority?: MemoryAuthority;
 }
 
 interface HistoryResult {
@@ -68,6 +72,7 @@ export function toAnalysisHistoryTurn(input: {
   result?: HistoryResult; sourceDerived?: boolean; analysisContextFingerprint?: string;
 }): AnalysisHistoryTurn {
   const result = input.result;
+  const memoryAuthority = result ? readMemoryResultStamp(result) : undefined;
   const contract = record(result?.conclusionContract);
   const status = result?.completion?.status;
   const analysisContextFingerprint = input.analysisContextFingerprint ?? result?.analysisContextFingerprint;
@@ -95,6 +100,7 @@ export function toAnalysisHistoryTurn(input: {
     evidence: [...new Map(evidence.map(ref => [JSON.stringify(ref), ref])).values()],
     ...(input.sourceDerived ? {sourceDerived: true} : {}),
     ...(analysisContextFingerprint?.trim() ? {analysisContextFingerprint} : {}),
+    ...(memoryAuthority ? {memoryAuthority: {...memoryAuthority}} : {}),
   };
 }
 
@@ -183,7 +189,7 @@ export function createAnalysisHistoryReader(input: {
     if (request.turnId !== undefined) {
       const turn = turns.find(candidate => candidate.id === request.turnId);
       if (!turn) return {success: false, provenance: 'historical_context', error: 'analysis_history_turn_unavailable'};
-      const {analysisContextFingerprint: _authorizationPartition, ...historicalContent} = turn;
+      const {analysisContextFingerprint: _authorizationPartition, memoryAuthority: _memoryAuthority, ...historicalContent} = turn;
       const serialized = JSON.stringify(historicalContent);
       const offset = boundedInteger(request.textOffset, 0, Number.MAX_SAFE_INTEGER);
       const maxChars = boundedInteger(request.maxChars, 4000, 12000);
@@ -270,7 +276,9 @@ export function createRuntimeAnalysisHistoryReader(input: {
   }});
   const resolved = binding?.reader ?? fallback;
   return createAnalysisHistoryReader({getTurns: () => {
-    const turns = resolved.getTurns().filter(sourceAllowed);
+    const turns = resolved.getTurns().filter(turn => sourceAllowed(turn) &&
+      isMemoryAuthorityCurrent(turn.memoryAuthority, input.options));
+    if (turns.length > 0) recordMemoryHistoryUse();
     // Every model-visible history read passes here, so strict output learns to
     // replace an echo of a private question before the model can repeat it.
     for (const turn of turns) {

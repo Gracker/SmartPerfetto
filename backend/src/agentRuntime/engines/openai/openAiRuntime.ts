@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {withMemoryConsumption, assertMemoryConsumptionCurrent, bindMemoryResult} from '../../../services/memory/memoryGovernance';
 import {architectureForPackage, restoreArchitectureObservation} from '../../runtimeCache';
 import {resolveRuntimePerformanceRecorder} from '../../runtimePerformanceContext';
 import {createModelRequestMetricsFetch} from '../../modelRequestMetrics';
@@ -684,6 +685,19 @@ export class OpenAIRuntime extends EventEmitter implements IOrchestrator {
   }
 
   async analyze(
+    query: string,
+    sessionId: string,
+    traceId: string,
+    options: AnalysisOptions = {},
+  ): Promise<AnalysisResult> {
+    return withMemoryConsumption(options, async () => {
+      const result = await this.analyzeWithMemory(query, sessionId, traceId, options);
+      assertMemoryConsumptionCurrent();
+      return bindMemoryResult(result);
+    });
+  }
+
+  private async analyzeWithMemory(
     query: string,
     sessionId: string,
     traceId: string,
@@ -1994,7 +2008,7 @@ export class OpenAIRuntime extends EventEmitter implements IOrchestrator {
         complexity: input.result.turnIntent?.recommendedComplexity === 'full' ? 'complex' : 'simple',
         followUpType: input.previousTurnCount > 0 ? 'extend' : 'initial',
       },
-      {
+      bindMemoryResult({
         agentId: 'openai-agent',
         success: input.result.success,
         findings: input.result.findings,
@@ -2007,7 +2021,7 @@ export class OpenAIRuntime extends EventEmitter implements IOrchestrator {
         analysisContextFingerprint: input.analysisContextFingerprint,
         terminationReason: input.result.terminationReason,
         terminationMessage: input.result.terminationMessage,
-      },
+      }),
       input.result.findings,
     );
 

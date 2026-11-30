@@ -9,6 +9,7 @@ import * as path from 'path';
 import {describe, it, expect, beforeEach, afterEach} from '@jest/globals';
 
 import {ProjectMemory} from '../projectMemory';
+import {withdrawMemoryScope} from '../../services/memory/memoryGovernance';
 import {
   type MemoryPromotionPolicy,
   type ProjectMemoryEntry,
@@ -17,12 +18,16 @@ import {
 let tmpDir: string;
 let storagePath: string;
 
+const governanceDataBefore = process.env.SMARTPERFETTO_BACKEND_DATA_DIR;
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'project-memory-test-'));
+  process.env.SMARTPERFETTO_BACKEND_DATA_DIR = path.join(tmpDir, 'data');
   storagePath = path.join(tmpDir, 'project-memory.json');
 });
 
 afterEach(() => {
+  if (governanceDataBefore === undefined) delete process.env.SMARTPERFETTO_BACKEND_DATA_DIR;
+  else process.env.SMARTPERFETTO_BACKEND_DATA_DIR = governanceDataBefore;
   if (fs.existsSync(tmpDir)) {
     fs.rmSync(tmpDir, {recursive: true, force: true});
   }
@@ -81,6 +86,90 @@ describe('ProjectMemory — basic CRUD', () => {
       makeEntry({entryId: 'a', insight: 'new'}),
     );
     expect(store.getProjectMemoryEntry('a')?.insight).toBe('new');
+  });
+});
+
+describe('ProjectMemory legacy scope quarantine', () => {
+  it('does not let another workspace read, delete, promote or contaminate the local file during dual-write', () => {
+    const previousEnterprise = process.env.SMARTPERFETTO_ENTERPRISE;
+    const previousPhase = process.env.SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE;
+    try {
+      delete process.env.SMARTPERFETTO_ENTERPRISE;
+      delete process.env.SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE;
+      const store = new ProjectMemory(storagePath);
+      store.saveProjectMemoryEntry(makeEntry({entryId: 'local'}));
+      const before = fs.readFileSync(storagePath, 'utf8');
+      const foreign = {tenantId: 'other-tenant', workspaceId: 'other-workspace', userId: 'other-user'};
+      for (const enabled of [false, true]) {
+        if (enabled) process.env.SMARTPERFETTO_ENTERPRISE = 'true';
+        expect(store.getProjectMemoryEntry('local', foreign)).toBeUndefined();
+        expect(store.listProjectMemoryEntries({}, foreign)).toEqual([]);
+        expect(store.recallProjectMemory({}, foreign)).toEqual([]);
+        expect(store.getPromotionAudit(foreign)).toEqual([]);
+        expect(store.getStats(foreign)).toEqual({project: 0, world: 0});
+        expect(() => store.saveProjectMemoryEntry(makeEntry({entryId: 'foreign'}), foreign))
+          .toThrow('DB-authoritative storage');
+        expect(() => store.removeProjectMemoryEntry('local', foreign)).toThrow('DB-authoritative storage');
+        expect(() => store.promoteEntry('local', REVIEWER_POLICY, foreign)).toThrow('DB-authoritative storage');
+        expect(fs.readFileSync(storagePath, 'utf8')).toBe(before);
+      }
+      delete process.env.SMARTPERFETTO_ENTERPRISE;
+      expect(store.getProjectMemoryEntry('local')).toBeDefined();
+      expect(store.removeProjectMemoryEntry('local')).toBe(true);
+    } finally {
+      if (previousEnterprise === undefined) delete process.env.SMARTPERFETTO_ENTERPRISE;
+      else process.env.SMARTPERFETTO_ENTERPRISE = previousEnterprise;
+      if (previousPhase === undefined) delete process.env.SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE;
+      else process.env.SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE = previousPhase;
+    }
+  });
+});
+
+describe('ProjectMemory promotion audit ownership', () => {
+  it('never exposes local or another DB workspace audit through a shared store instance', () => {
+    const names = ['SMARTPERFETTO_ENTERPRISE', 'SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE', 'SMARTPERFETTO_ENTERPRISE_DB_PATH'] as const;
+    const saved = names.map(name => process.env[name]);
+    try {
+      delete process.env.SMARTPERFETTO_ENTERPRISE;
+      delete process.env.SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE;
+      const store = new ProjectMemory(storagePath);
+      store.saveProjectMemoryEntry(makeEntry({entryId: 'local-audit'}));
+      store.promoteEntry('local-audit', REVIEWER_POLICY);
+      expect(store.getPromotionAudit()).toHaveLength(1);
+      const a = {tenantId: 'audit-tenant', workspaceId: 'workspace-a'};
+      const b = {...a, workspaceId: 'workspace-b'};
+      expect(store.getPromotionAudit(a)).toEqual([]);
+      process.env.SMARTPERFETTO_ENTERPRISE = 'true';
+      process.env.SMARTPERFETTO_ENTERPRISE_MIGRATION_PHASE = 'retired';
+      process.env.SMARTPERFETTO_ENTERPRISE_DB_PATH = path.join(tmpDir, 'audit-scope.sqlite');
+      for (const scope of [a, b]) {
+        store.saveProjectMemoryEntry(makeEntry({entryId: 'same-id'}), scope);
+        store.promoteEntry('same-id', {...REVIEWER_POLICY, reviewer: scope.workspaceId}, scope);
+      }
+      expect(store.getPromotionAudit(a).map(row => row.policy.reviewer)).toEqual(['workspace-a']);
+      expect(store.getPromotionAudit(b).map(row => row.policy.reviewer)).toEqual(['workspace-b']);
+      expect(store.getPromotionAudit().map(row => row.entryId)).toEqual(['local-audit']);
+    } finally {
+      names.forEach((name, index) => {
+        if (saved[index] === undefined) delete process.env[name];
+        else process.env[name] = saved[index];
+      });
+    }
+  });
+});
+
+describe('ProjectMemory explicit withdrawal boundary', () => {
+  it('keeps manual entries writable and readable after learning reset, and still honors entry deletion', () => {
+    const store = new ProjectMemory(storagePath);
+    store.saveProjectMemoryEntry(makeEntry({entryId: 'manual-before-reset'}));
+    withdrawMemoryScope({}, 'local-operator', 'reset-learning');
+    expect(store.getProjectMemoryEntry('manual-before-reset')).toBeDefined();
+    store.saveProjectMemoryEntry(makeEntry({entryId: 'manual-after-reset'}));
+    expect(store.listProjectMemoryEntries().map(entry => entry.entryId))
+      .toEqual(['manual-after-reset', 'manual-before-reset']);
+    expect(store.removeProjectMemoryEntry('manual-before-reset')).toBe(true);
+    expect(store.getProjectMemoryEntry('manual-before-reset')).toBeUndefined();
+    expect(store.getProjectMemoryEntry('manual-after-reset')).toBeDefined();
   });
 });
 

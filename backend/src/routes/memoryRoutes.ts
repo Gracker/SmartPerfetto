@@ -31,7 +31,8 @@ import {Router, type Router as ExpressRouter} from 'express';
 
 import {authenticate, requireRequestContext} from '../middleware/auth';
 import {ProjectMemory} from '../agentv3/projectMemory';
-import {sweepAutoConfirm} from '../agentv3/analysisPatternMemory';
+import {readPatternBucketCensus, sweepAutoConfirm, withdrawAnalysisPattern} from '../agentv3/analysisPatternMemory';
+import {listMemoryWithdrawals, withdrawMemoryScope} from '../services/memory/memoryGovernance';
 import {recordEnterpriseAuditEventForContext} from '../services/enterpriseAuditService';
 import {hasRbacPermission, sendForbidden} from '../services/rbac';
 import {knowledgeScopeFromRequestContext} from '../services/scopedKnowledgeStore';
@@ -61,6 +62,16 @@ export function createMemoryRoutes(memory?: ProjectMemory): ExpressRouter {
     next();
   });
 
+  // Inspection permission never authorizes persistent learning mutations.
+  router.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' &&
+        !hasRbacPermission(requireRequestContext(req), 'self_evolution:curate')) {
+      sendForbidden(res, 'Memory changes require self_evolution:curate permission');
+      return;
+    }
+    next();
+  });
+
   /**
    * GET /api/memory
    *
@@ -84,6 +95,58 @@ export function createMemoryRoutes(memory?: ProjectMemory): ExpressRouter {
     res.json({success: true, entries, count: entries.length});
   });
 
+  // Inspection exposes admitted records only; caller-supplied provenance never authorizes withdrawal.
+  router.get('/patterns', (req, res) => {
+    const scope = knowledgeScopeFromRequestContext(requireRequestContext(req));
+    const patterns = (['positive', 'negative', 'quick'] as const).flatMap(bucket =>
+      readPatternBucketCensus(bucket, scope).admitted.map(entry => ({
+        id: entry.id, bucket, status: entry.status, createdAt: entry.createdAt,
+        supportLevel: 'historical_hint' as const,
+      })));
+    res.json({success: true, patterns, count: patterns.length});
+  });
+
+  router.post('/withdraw-learning', (req, res) => {
+    const context = requireRequestContext(req);
+    const actionId = req.body?.actionId;
+    if (typeof actionId !== 'string' || !actionId.trim() || actionId.length > 200) {
+      return res.status(400).json({success: false, code: 'memory_withdrawal_action_required'});
+    }
+    try {
+      const withdrawal = withdrawMemoryScope(knowledgeScopeFromRequestContext(context), context.userId, actionId);
+      recordEnterpriseAuditEventForContext(context, {
+        action: 'memory.scope_withdrawn', resourceType: 'memory', resourceId: context.workspaceId,
+      });
+      return res.json({success: true, revision: withdrawal.revision});
+    } catch (err) {
+      return sendRouteFailure(res, {code: 'memory_withdrawal_failed', error: 'Failed to withdraw memory',
+        logLabel: '[MemoryRoutes] scope withdrawal failed'}, err);
+    }
+  });
+
+  router.get('/withdrawals', (req, res) => {
+    const withdrawals = listMemoryWithdrawals(knowledgeScopeFromRequestContext(requireRequestContext(req)));
+    res.json({success: true, withdrawals, count: withdrawals.length});
+  });
+
+  router.post('/patterns/:entryId/withdraw', async (req, res) => {
+    const context = requireRequestContext(req);
+    try {
+      const withdrawn = await withdrawAnalysisPattern(req.params.entryId,
+        knowledgeScopeFromRequestContext(context), context.userId);
+      if (!withdrawn) return res.status(404).json({success: false, code: 'memory_entry_not_found'});
+      recordEnterpriseAuditEventForContext(context, {
+        action: 'memory.withdrawn', resourceType: 'memory', resourceId: req.params.entryId,
+      });
+      return res.json({success: true});
+    } catch (err) {
+      return sendRouteFailure(res, {
+        code: 'memory_withdrawal_failed', error: 'Failed to withdraw memory',
+        logLabel: '[MemoryRoutes] withdrawal failed',
+      }, err);
+    }
+  });
+
   /**
    * GET /api/memory/audit
    *
@@ -92,7 +155,7 @@ export function createMemoryRoutes(memory?: ProjectMemory): ExpressRouter {
    */
   router.get('/audit', (_req, res) => {
     requireRequestContext(_req);
-    const audit = m.getPromotionAudit();
+    const audit = m.getPromotionAudit(knowledgeScopeFromRequestContext(requireRequestContext(_req)));
     res.json({success: true, audit, count: audit.length});
   });
 
@@ -145,7 +208,12 @@ export function createMemoryRoutes(memory?: ProjectMemory): ExpressRouter {
       });
     }
     try {
-      m.promoteEntry(entryId, policy, storageScope);
+      const authenticatedPolicy = {
+        ...policy,
+        reviewer: requireRequestContext(req).userId,
+        promotedAt: Date.now(),
+      };
+      m.promoteEntry(entryId, authenticatedPolicy, storageScope);
       const entry = m.getProjectMemoryEntry(entryId, storageScope);
       recordEnterpriseAuditEventForContext(requireRequestContext(req), {
         action: 'memory.promoted',
@@ -155,7 +223,7 @@ export function createMemoryRoutes(memory?: ProjectMemory): ExpressRouter {
           fromScope: policy.fromScope,
           toScope: policy.toScope,
           trigger: policy.trigger,
-          reviewer: policy.reviewer,
+          reviewer: authenticatedPolicy.reviewer,
         },
       });
       return res.status(200).json({success: true, entry});
@@ -171,19 +239,19 @@ export function createMemoryRoutes(memory?: ProjectMemory): ExpressRouter {
   /** DELETE /api/memory/:entryId */
   router.delete('/:entryId', (req, res) => {
     const storageScope = knowledgeScopeFromRequestContext(requireRequestContext(req));
-    const removed = m.removeProjectMemoryEntry(req.params.entryId, storageScope);
-    if (!removed) {
-      return res.status(404).json({
-        success: false,
-        error: `Entry '${req.params.entryId}' not found`,
+    try {
+      const removed = m.removeProjectMemoryEntry(req.params.entryId, storageScope);
+      if (!removed) return res.status(404).json({success: false, code: 'memory_entry_not_found'});
+      recordEnterpriseAuditEventForContext(requireRequestContext(req), {
+        action: 'memory.deleted', resourceType: 'memory', resourceId: req.params.entryId,
       });
+      return res.json({success: true});
+    } catch (err) {
+      return sendRouteError(res, err, {
+        code: 'memory_delete_failed', error: 'Failed to delete memory entry',
+        logLabel: '[MemoryRoutes] Delete error',
+      }, [KnowledgeCurationError]);
     }
-    recordEnterpriseAuditEventForContext(requireRequestContext(req), {
-      action: 'memory.deleted',
-      resourceType: 'memory',
-      resourceId: req.params.entryId,
-    });
-    res.json({success: true});
   });
 
   return router;

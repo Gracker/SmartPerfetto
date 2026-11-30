@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {withMemoryConsumption} from '../../services/memory/memoryGovernance';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -19,7 +20,7 @@ const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 let runs = 0;
 function run(options: Record<string, unknown> = PRIVATE, stopNative = jest.fn<() => void | Promise<unknown>>()) {
   const lease = new RuntimeExecutionGuard().begin({runtime: 'claude-agent-sdk', sessionId: `s-${++runs}`});
-  return {lease, stopNative, ...createRuntimeRunAuthorization({options: options as any, executionLease: lease, stopNative})};
+  return withMemoryConsumption(options, () => ({lease, stopNative, ...createRuntimeRunAuthorization({options: options as any, executionLease: lease, stopNative})}));
 }
 /** Options as admission hands them to a run: the selection plus the fingerprint read at admission. */
 function admitted(selection: {codeAwareMode: 'provider_send'; codebaseIds: string[]}) {

@@ -3,6 +3,7 @@
 // This file is part of SmartPerfetto. See LICENSE for details.
 
 import type Database from 'better-sqlite3';
+import {parseMemoryAuthorityStamp} from './memory/memoryGovernance';
 import {openEnterpriseDb, resolveEnterpriseDbPath} from './enterpriseDb';
 import type {AnalysisHistoryTurn, AnalysisHistoryEvidenceLocator} from '../agentRuntime/analysisHistory';
 
@@ -64,6 +65,8 @@ export function parseAnalysisHistoryTurn(value: unknown): AnalysisHistoryTurn | 
     [turn.uncertainties, turn.nextSteps].every(items => Array.isArray(items) && items.every(item => typeof item === 'string')) &&
     Array.isArray(turn.evidence);
   if (!valid) return undefined;
+  const memoryAuthority = parseMemoryAuthorityStamp(turn.memoryAuthority);
+  if (turn.memoryAuthority !== undefined && !memoryAuthority) return undefined;
   const completionStatus = turn.partial && turn.completionStatus === 'completed' ? 'incomplete' : turn.completionStatus;
   return {id: turn.id, turnIndex: turn.turnIndex, timestamp: turn.timestamp, query: turn.query, answer: turn.answer,
     traceId: turn.traceId, partial: completionStatus !== 'completed', completionStatus,
@@ -71,6 +74,7 @@ export function parseAnalysisHistoryTurn(value: unknown): AnalysisHistoryTurn | 
     ...(typeof turn.terminationReason === 'string' ? {terminationReason: turn.terminationReason} : {}),
     ...(typeof turn.terminationMessage === 'string' ? {terminationMessage: turn.terminationMessage} : {}),
     ...(turn.sourceDerived === true ? {sourceDerived: true} : {}),
+    ...(memoryAuthority ? {memoryAuthority} : {}),
     ...(typeof turn.analysisContextFingerprint === 'string' && turn.analysisContextFingerprint.trim()
       ? {analysisContextFingerprint: turn.analysisContextFingerprint} : {}),
     evidence: turn.evidence.flatMap(value => {

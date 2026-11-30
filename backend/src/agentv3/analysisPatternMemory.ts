@@ -57,14 +57,55 @@ import {
   type DurableLearningPermission,
 } from '../services/security/durableLearning';
 import {canonicalContentHash} from '../services/selfEvolution/canonicalJson';
+import {patternMemoryContentHash} from '../services/selfEvolution/memoryIdentity';
 import {currentRunManifestAttributionSink} from '../services/selfEvolution/runManifestLifecycle';
 import {
   isEvaluationInjectionAllowed,
   registerEvaluationInjection,
+  bindEvaluationPromptText,
 } from '../services/selfEvolution/evaluationInjectionContext';
 import { bucketPackageDomain } from '../services/caseEvolution/domainBucket';
 import type {EffectiveFeedbackV1} from '../types/selfEvolution';
 import {parseStoredJson} from '../utils/storedData';
+
+import {isMemoryAvailable, memoryAvailabilityCheck, listMemoryWithdrawals, recordMemoryConsumption, withdrawMemory, withMemoryWrite,
+  type MemoryReference, type MemoryWithdrawal} from '../services/memory/memoryGovernance';
+import {memoryEvaluationNow} from '../services/selfEvolution/memoryEvaluationContext';
+
+/** Stored source identifiers are navigation and withdrawal lineage, never trace evidence. */
+export function patternMemoryReference(entry: AnalysisPatternEntry | NegativePatternEntry): MemoryReference {
+  return {kind: 'pattern', id: entry.id, admission: entry.learningAdmission?.memoryAuthority, sourceRunIds: [...new Set([
+    ...(entry.sourceRunIds ?? []), entry.learningAdmission?.runId,
+    entry.provenance?.sourceRunId, entry.provenance?.analysisRunId,
+  ].filter((id): id is string => Boolean(id)))]};
+}
+
+function patternAvailable(entry: unknown, scope?: KnowledgeScope): boolean {
+  return isMemoryAvailable(patternMemoryReference(entry as AnalysisPatternEntry), scope);
+}
+
+function mergeProvenance(entry: AnalysisPatternEntry | NegativePatternEntry,
+  sourceRunId: string, provenance: PatternProvenance | undefined): void {
+  entry.sourceRunIds = [...new Set([...patternMemoryReference(entry).sourceRunIds ?? [], sourceRunId])];
+  const history = [...(entry.provenanceHistory ?? []), ...(entry.provenance ? [entry.provenance] : []),
+    ...(provenance ? [provenance] : [])];
+  entry.provenanceHistory = [...new Map(history.map(item => [canonicalContentHash(item), item])).values()];
+  entry.revision = (entry.revision ?? 0) + 1;
+  entry.supportLevel = 'unverified';
+}
+
+/** Server-derived lineage: clients can select an entry, never author its sources. */
+export function withdrawAnalysisPattern(id: string, scope: KnowledgeScope, actor: string): MemoryWithdrawal | undefined {
+  const prior = listMemoryWithdrawals(scope).find(row => row.kind === 'pattern' && row.id === id);
+  const entries = Object.values(PATTERN_BUCKETS).flatMap(spec => inspectPatternBucket(spec as PatternBucketSpec<AnalysisPatternEntry>, scope))
+    .filter(entry => entry.id === id && patternMatchesKnowledgeScope(entry, scope) && isAdmittedLearning(entry));
+  if (entries.length === 0) return prior;
+  const sourceRunIds = [...new Set(entries.flatMap(entry => patternMemoryReference(entry).sourceRunIds ?? []))];
+  return withdrawMemory({kind: 'pattern', id, sourceRunIds, actor}, scope, () =>
+    Object.values(PATTERN_BUCKETS).flatMap(spec => inspectPatternBucket(spec as PatternBucketSpec<AnalysisPatternEntry>, scope))
+      .filter(entry => entry.id === id && patternMatchesKnowledgeScope(entry, scope) && isAdmittedLearning(entry))
+      .flatMap(entry => patternMemoryReference(entry).sourceRunIds ?? []));
+}
 
 export const PATTERN_BUCKET_KNOWLEDGE_KIND = 'analysis_pattern_bucket';
 const PATTERN_BUCKET_ROW_SCOPE_PREFIX = 'pattern-memory:';
@@ -298,7 +339,7 @@ function tagWeight(tag: string): number {
  * A 60-day-old pattern retains 25% of its original confidence.
  */
 function confidenceDecay(createdAt: number): number {
-  const ageMs = Date.now() - createdAt;
+  const ageMs = memoryEvaluationNow() - createdAt;
   const halfLifeMs = 30 * 24 * 60 * 60 * 1000; // 30 days
   return Math.pow(0.5, ageMs / halfLifeMs);
 }
@@ -466,12 +507,9 @@ function patternMatchesKnowledgeScope(
   pattern: {provenance?: PatternProvenance},
   scope: KnowledgeScope | undefined,
 ): boolean {
-  if (!enterpriseKnowledgeStoreEnabled() && !scope) return true;
   const resolved = resolveKnowledgeScope(scope);
-  return (
-    pattern.provenance?.sourceTenantId === resolved.tenantId &&
-    pattern.provenance?.sourceWorkspaceId === resolved.workspaceId
-  );
+  const owner = resolveKnowledgeScope({tenantId: pattern.provenance?.sourceTenantId, workspaceId: pattern.provenance?.sourceWorkspaceId});
+  return owner.tenantId === resolved.tenantId && owner.workspaceId === resolved.workspaceId;
 }
 
 const POSITIVE_PATTERN_BUCKET: PatternBucketSpec<AnalysisPatternEntry> = {
@@ -505,17 +543,10 @@ const PATTERN_BUCKETS: {[K in PatternBucketId]: PatternBucketSpec<PatternBucketE
   quick: QUICK_PATTERN_BUCKET,
 };
 
-function patternBucketIsPartitioned(scope: KnowledgeScope | undefined): boolean {
-  return Boolean(
-    scope || enterpriseKnowledgeStoreEnabled() || enterpriseKnowledgeDbWritesEnabled(),
-  );
-}
-
 function selectPatternBucketScope<T>(
   entries: T[],
   scope: KnowledgeScope | undefined,
 ): T[] {
-  if (!patternBucketIsPartitioned(scope)) return entries;
   return entries.filter(entry => patternMatchesKnowledgeScope(
     entry as {provenance?: PatternProvenance},
     scope,
@@ -527,7 +558,6 @@ function replacePatternBucketScope<T>(
   scope: KnowledgeScope | undefined,
   scopedEntries: T[],
 ): T[] {
-  if (!patternBucketIsPartitioned(scope)) return scopedEntries;
   const otherScopes = allEntries.filter(entry => !patternMatchesKnowledgeScope(
     entry as {provenance?: PatternProvenance},
     scope,
@@ -593,7 +623,7 @@ async function mutatePatternBucketTarget<T, TResult>(
   target: PatternBucketTarget,
   mutate: (entries: T[]) => PatternBucketMutation<T, TResult>,
 ): Promise<TResult[]> {
-  return patternStoreMutex.runExclusive(async () => {
+  return patternStoreMutex.runExclusive(() => withMemoryWrite(async () => {
     const databaseIsAuthoritative = enterpriseKnowledgeStoreEnabled();
     const filesystemResults: TResult[] = [];
     const databaseResults: TResult[] = [];
@@ -655,7 +685,7 @@ async function mutatePatternBucketTarget<T, TResult>(
       throw new Error('analysis_pattern_store_write_unavailable');
     }
     return databaseIsAuthoritative ? databaseResults : filesystemResults;
-  });
+  }, target === 'every_partition' ? undefined : target.scope));
 }
 
 async function mutatePatternBucket<T, TResult>(
@@ -692,12 +722,15 @@ function readEveryPatternPartition<T>(spec: PatternBucketSpec<T>): T[][] {
  */
 export function projectPatternBucketForExport(envelope: {record?: unknown}): Record<string, unknown> | undefined {
   const {record} = envelope;
-  return Array.isArray(record) ? {...envelope, record: record.filter(isAdmittedLearning)} : undefined;
+  return Array.isArray(record) ? {...envelope, record: record.filter(isAdmittedLearning).filter(entry =>
+    patternAvailable(entry, {tenantId: entry.provenance?.sourceTenantId, workspaceId: entry.provenance?.sourceWorkspaceId}))} : undefined;
 }
 
 /** Every read of learned entries: an entry without an admission is never read. */
 function loadAdmittedPatternBucket<T>(spec: PatternBucketSpec<T>, scope?: KnowledgeScope): T[] {
-  return loadPatternBucket(spec, scope).filter(isAdmittedLearning);
+  const available = memoryAvailabilityCheck(scope);
+  return loadPatternBucket(spec, scope).filter(isAdmittedLearning)
+    .filter(entry => available(patternMemoryReference(entry as AnalysisPatternEntry)));
 }
 
 /** What a scope's bucket holds, split by the admission rule. */
@@ -720,8 +753,9 @@ export function readPatternBucketCensus<K extends PatternBucketId>(
 ): PatternBucketCensus<PatternBucketEntries[K]> {
   const entries = inspectPatternBucket(PATTERN_BUCKETS[bucket], scope);
   const inScope = entries.filter(entry => patternMatchesKnowledgeScope(entry, scope));
-  const admitted = inScope.filter(isAdmittedLearning);
-  return {admitted, quarantined: inScope.length - admitted.length};
+  const available = memoryAvailabilityCheck(scope);
+  const admitted = inScope.filter(isAdmittedLearning).filter(entry => available(patternMemoryReference(entry)));
+  return {admitted, quarantined: inScope.filter(entry => !isAdmittedLearning(entry)).length};
 }
 
 /**
@@ -734,6 +768,14 @@ export function readPatternBucketCensus<K extends PatternBucketId>(
  * not be written. Results are the authoritative store's, one per partition it
  * visited.
  */
+/** Complete admitted, non-rejected inventory at the current scoring clock; no query ranking. */
+export function readRecallablePatternInventory(scope?: KnowledgeScope): Array<AnalysisPatternEntry | NegativePatternEntry> {
+  const now = memoryEvaluationNow();
+  return ([['positive', PATTERN_TTL_MS], ['negative', NEGATIVE_PATTERN_TTL_MS], ['quick', QUICK_PATTERN_TTL_MS]] as const)
+    .flatMap(([bucket, ttl]) => readPatternBucketCensus(bucket, scope).admitted
+      .filter(entry => entry.createdAt >= now - ttl && getEffectiveStatus(entry) !== 'rejected'));
+}
+
 export async function mutateEveryAdmittedPatternPartition<K extends PatternBucketId, TResult>(
   bucket: K,
   mutate: (admitted: PatternBucketEntries[K][], quarantined: number) =>
@@ -769,12 +811,17 @@ async function saveAdmittedPatternEntry<T extends {createdAt: number; matchCount
   scope: KnowledgeScope | undefined,
   limits: {now: number; ttlMs: number; maxEntries: number},
   save: (admitted: T[]) => void,
+  learning: DurableLearningPermission | undefined,
 ): Promise<void> {
   await mutatePatternBucket(spec, scope, entries => {
-    const admitted = entries.filter(isAdmittedLearning);
+    if (!admitLearnedEntry(learning)) return {entries, result: undefined};
+    const available = memoryAvailabilityCheck(scope);
+    const admitted = entries.filter(isAdmittedLearning)
+      .filter(entry => available(patternMemoryReference(entry as unknown as AnalysisPatternEntry)));
     save(admitted);
     const live = (group: T[]) => group
       .filter(entry => entry.createdAt >= limits.now - limits.ttlMs)
+      .filter(entry => !isAdmittedLearning(entry) || available(patternMemoryReference(entry as unknown as AnalysisPatternEntry)))
       .sort((a, b) => evictionScore(b) - evictionScore(a));
     const unadmitted = entries.filter(entry => !isAdmittedLearning(entry));
     return {entries: [...live(admitted), ...live(unadmitted)].slice(0, limits.maxEntries), result: undefined};
@@ -894,6 +941,7 @@ export async function saveAnalysisPattern(
   if (features.length === 0 || insights.length === 0 || !learningAdmission) return;
 
   const id = `pat-${now}-${Math.random().toString(36).substring(2, 6)}`;
+  if (!isMemoryAvailable({kind: 'pattern', id, sourceRunIds: [learningAdmission.runId], admission: learningAdmission.memoryAuthority}, extras.knowledgeScope)) return;
   const provenance = withKnowledgeScopeProvenance(
     extras.provenance,
     extras.knowledgeScope,
@@ -901,7 +949,9 @@ export async function saveAnalysisPattern(
   await saveAdmittedPatternEntry(POSITIVE_PATTERN_BUCKET, extras.knowledgeScope,
     {now, ttlMs: PATTERN_TTL_MS, maxEntries: MAX_PATTERNS}, patterns => {
     // Deduplicate: check if a very similar pattern already exists (>70% similarity)
-    const existing = patterns.find(p => weightedJaccardSimilarity(p.traceFeatures, features) > 0.7);
+    const existing = patterns.find(p => p.sceneType === sceneType && p.architectureType === architectureType &&
+      p.bucketKey === extras.bucketKey && (p.sourceRunIds?.length ?? 0) < 128 && (p.provenanceHistory?.length ?? 0) < 128 &&
+      weightedJaccardSimilarity(p.traceFeatures, features) > 0.7);
 
     if (existing) {
       // Update existing pattern: merge insights, bump match count
@@ -913,7 +963,7 @@ export async function saveAnalysisPattern(
       if (confidence !== undefined) existing.confidence = confidence;
       if (extras.failureModeHash) existing.failureModeHash = extras.failureModeHash;
       if (extras.bucketKey) existing.bucketKey = extras.bucketKey;
-      if (provenance) existing.provenance = provenance;
+      mergeProvenance(existing, learningAdmission.runId, provenance);
       // Re-saves don't downgrade status — a provisional pattern that has
       // already auto-confirmed must not slip back to provisional.
     } else {
@@ -933,9 +983,13 @@ export async function saveAnalysisPattern(
         bucketKey: extras.bucketKey,
         provenance,
         learningAdmission,
+        sourceRunIds: [learningAdmission.runId],
+        provenanceHistory: provenance ? [provenance] : [],
+        supportLevel: 'unverified',
+        revision: 1,
       });
     }
-  });
+  }, extras.learning);
 }
 
 /**
@@ -960,6 +1014,7 @@ export async function saveNegativePattern(
   }
 
   const id = `neg-${now}-${Math.random().toString(36).substring(2, 6)}`;
+  if (!isMemoryAvailable({kind: 'pattern', id, sourceRunIds: [learningAdmission.runId], admission: learningAdmission.memoryAuthority}, extras.knowledgeScope)) return;
   const provenance = withKnowledgeScopeProvenance(
     extras.provenance,
     extras.knowledgeScope,
@@ -967,7 +1022,9 @@ export async function saveNegativePattern(
   await saveAdmittedPatternEntry(NEGATIVE_PATTERN_BUCKET, extras.knowledgeScope,
     {now, ttlMs: NEGATIVE_PATTERN_TTL_MS, maxEntries: MAX_NEGATIVE_PATTERNS}, patterns => {
     // Deduplicate: merge into existing pattern if >70% similar
-    const existing = patterns.find(p => weightedJaccardSimilarity(p.traceFeatures, features) > 0.7);
+    const existing = patterns.find(p => p.sceneType === sceneType && p.architectureType === architectureType &&
+      p.bucketKey === extras.bucketKey && (p.sourceRunIds?.length ?? 0) < 128 && (p.provenanceHistory?.length ?? 0) < 128 &&
+      weightedJaccardSimilarity(p.traceFeatures, features) > 0.7);
 
     if (existing) {
       freezeLegacyPatternStatus(existing);
@@ -984,7 +1041,7 @@ export async function saveNegativePattern(
       existing.createdAt = now;
       if (extras.failureModeHash) existing.failureModeHash = extras.failureModeHash;
       if (extras.bucketKey) existing.bucketKey = extras.bucketKey;
-      if (provenance) existing.provenance = provenance;
+      mergeProvenance(existing, learningAdmission.runId, provenance);
     } else {
       patterns.push({
         id,
@@ -1001,9 +1058,13 @@ export async function saveNegativePattern(
         bucketKey: extras.bucketKey,
         provenance,
         learningAdmission,
+        sourceRunIds: [learningAdmission.runId],
+        provenanceHistory: provenance ? [provenance] : [],
+        supportLevel: 'unverified',
+        revision: 1,
       });
     }
-  });
+  }, extras.learning);
 }
 
 /**
@@ -1017,7 +1078,7 @@ export function matchPatterns(
   if (features.length === 0) return [];
 
   const patterns = loadPatterns(scope);
-  const cutoff = Date.now() - PATTERN_TTL_MS;
+  const cutoff = memoryEvaluationNow() - PATTERN_TTL_MS;
 
   return patterns
     .filter(p => p.createdAt >= cutoff)
@@ -1050,7 +1111,7 @@ export function matchNegativePatterns(
   if (features.length === 0) return [];
 
   const patterns = loadNegativePatterns(scope);
-  const cutoff = Date.now() - NEGATIVE_PATTERN_TTL_MS;
+  const cutoff = memoryEvaluationNow() - NEGATIVE_PATTERN_TTL_MS;
   const supersedeHandle = openSupersedeReadHandle();
   let supersedeReadFailed = false;
   try {
@@ -1142,6 +1203,7 @@ export async function saveQuickPathPattern(
   if (features.length === 0 || insights.length === 0 || !learningAdmission) return;
 
   const id = `qp-${now}-${Math.random().toString(36).substring(2, 6)}`;
+  if (!isMemoryAvailable({kind: 'pattern', id, sourceRunIds: [learningAdmission.runId], admission: learningAdmission.memoryAuthority}, extras.knowledgeScope)) return;
   const provenance = withKnowledgeScopeProvenance(
     extras.provenance,
     extras.knowledgeScope,
@@ -1164,8 +1226,12 @@ export async function saveQuickPathPattern(
       bucketKey: extras.bucketKey,
       provenance,
       learningAdmission,
+      sourceRunIds: [learningAdmission.runId],
+      provenanceHistory: provenance ? [provenance] : [],
+      supportLevel: 'unverified',
+      revision: 1,
     });
-  });
+  }, extras.learning);
 }
 
 /**
@@ -1179,7 +1245,7 @@ export function matchQuickPatternsAsBackup(
 ): Array<AnalysisPatternEntry & { score: number }> {
   if (features.length === 0) return [];
   const patterns = loadQuickPatterns(scope);
-  const cutoff = Date.now() - QUICK_PATTERN_TTL_MS;
+  const cutoff = memoryEvaluationNow() - QUICK_PATTERN_TTL_MS;
   return patterns
     .filter(p => p.createdAt >= cutoff)
     .filter(p => patternMatchesKnowledgeScope(p, scope))
@@ -1426,7 +1492,7 @@ export function buildPatternContextSection(
     const insightText = m.keyInsights.slice(0, 3).map(ins => `  - ${ins}`).join('\n');
     const decayPct = (confidenceDecay(m.createdAt) * 100).toFixed(0);
     const line = `${i + 1}. **${m.sceneType}${m.architectureType ? ` (${m.architectureType})` : ''}** (相似度 ${(m.score * 100).toFixed(0)}%, 信心 ${decayPct}%, 匹配 ${m.matchCount + 1} 次)\n${insightText}`;
-    return {match: m, line, contentHash: canonicalContentHash(line)};
+    return {match: m, line, contentHash: patternMemoryContentHash(m)};
   }).filter(entry => isEvaluationInjectionAllowed({
     category: 'patterns',
     id: entry.match.id,
@@ -1435,10 +1501,12 @@ export function buildPatternContextSection(
   if (entries.length === 0) return undefined;
   const sink = currentRunManifestAttributionSink();
   for (const entry of entries) {
+    recordMemoryConsumption(patternMemoryReference(entry.match), scope, 'system_prompt:pattern_memory');
     registerEvaluationInjection({
       category: 'patterns',
       id: entry.match.id,
       contentHash: entry.contentHash,
+      projectionHash: canonicalContentHash(entry.line),
       placement: 'system_prompt:pattern_memory',
     });
     sink?.recordInjection(
@@ -1448,13 +1516,13 @@ export function buildPatternContextSection(
     );
   }
 
-  return `## 历史分析经验（跨会话记忆）
+  return bindEvaluationPromptText('system_prompt:pattern_memory', `## 历史分析经验（跨会话记忆）
 
 以下是过往类似 trace 的分析经验，供参考（不一定适用于当前 trace）：
 
 ${entries.map(entry => entry.line).join('\n\n')}
 
-> 这些经验来自之前的分析会话。如果当前 trace 的数据与历史经验矛盾，以当前数据为准。`;
+> 这些经验来自之前的分析会话。如果当前 trace 的数据与历史经验矛盾，以当前数据为准。`);
 }
 
 /**
@@ -1487,7 +1555,8 @@ export function buildNegativePatternSection(
   const sink = currentRunManifestAttributionSink();
   const allowedLines = new Set<string>();
   for (const [id, lines] of attributedLines) {
-    const contentHash = canonicalContentHash(lines.join('\n'));
+    const pattern = matches.find(match => match.id === id)!;
+    const contentHash = patternMemoryContentHash(pattern);
     if (!isEvaluationInjectionAllowed({
       category: 'patterns',
       id,
@@ -1495,11 +1564,13 @@ export function buildNegativePatternSection(
     })) {
       continue;
     }
+    recordMemoryConsumption(patternMemoryReference(pattern), scope, 'system_prompt:negative_pattern_memory');
     for (const line of lines) allowedLines.add(line);
     registerEvaluationInjection({
       category: 'patterns',
       id,
       contentHash,
+      projectionHash: canonicalContentHash(lines.join('\n')),
       placement: 'system_prompt:negative_pattern_memory',
     });
     sink?.recordInjection('patterns', id, contentHash);
@@ -1507,11 +1578,11 @@ export function buildNegativePatternSection(
   const filteredLines = uniqueLines.filter(line => allowedLines.has(line));
   if (filteredLines.length === 0) return undefined;
 
-  return `## 历史踩坑记录（避免重复失败）
+  return bindEvaluationPromptText('system_prompt:negative_pattern_memory', `## 历史踩坑记录（避免重复失败）
 
 以下策略在类似 trace 的分析中**失败过**，请优先尝试其他方案：
 
 ${filteredLines.join('\n')}
 
-> 这些是跨会话积累的失败经验。如果没有替代方案，可以谨慎尝试，但请准备 fallback 策略。`;
+> 这些是跨会话积累的失败经验。如果没有替代方案，可以谨慎尝试，但请准备 fallback 策略。`);
 }

@@ -3,6 +3,7 @@
 // This file is part of SmartPerfetto. See LICENSE for details.
 
 import {randomUUID} from 'crypto';
+import {withMemoryEvaluationSnapshot} from './memoryEvaluationContext';
 
 import type {
   AnalysisResult,
@@ -218,6 +219,8 @@ export function assertRolePlan(
       ? roleRefs.materializedRefs.filter(ref => selectedKeys.has(refKey(ref)))
       : [];
   const expectedObservedKeys = new Set(expectedObserved.map(refKey));
+  const optionalObserved = plan.roleVariant.memorySelection ? expectedObserved : [];
+  const requiredObserved = plan.roleVariant.memorySelection ? [] : expectedObserved;
   const expectedForbidden = roleRefs.treatmentNamespaceRefs.filter(
     ref => !expectedObservedKeys.has(refKey(ref)),
   );
@@ -243,12 +246,14 @@ export function assertRolePlan(
       !== canonicalJsonString(
         plan.injectionContract.reservedTreatmentNamespace,
       )
-    || canonicalJsonString(expectedObserved.map(refKey))
+    || canonicalJsonString(requiredObserved.map(refKey))
       !== canonicalJsonString(
         plan.injectionContract.expectedObservedRefs.map(
           entry => refKey(entry.ref),
         ),
       )
+    || canonicalJsonString(optionalObserved.map(refKey))
+      !== canonicalJsonString((plan.injectionContract.optionalObservedRefs ?? []).map(entry => refKey(entry.ref)))
     || canonicalJsonString(expectedForbidden.map(refKey))
       !== canonicalJsonString(
         plan.injectionContract.forbiddenObservedRefs.map(refKey),
@@ -695,10 +700,13 @@ export class OrchestratorReplayExecutor implements ReplayExecutor {
       return await withEvaluationInjectionContext({
         contract: rolePlan.injectionContract,
       }, () => {
-        const runWithRole = (callback: () => Promise<ReplayExecutorResult>) =>
-          replay.role === 'candidate'
+        const runWithRole = (callback: () => Promise<ReplayExecutorResult>) => {
+          const run = () => replay.role === 'candidate'
             ? withEvaluationRoleVariant(rolePlan.roleVariant, callback)
             : callback();
+          const memory = rolePlan.roleVariant.memorySelection;
+          return memory ? withMemoryEvaluationSnapshot(memory, run) : run();
+        };
         return runWithRole(() => withRunManifestLifecycle(
             lifecycle,
             async () => {

@@ -2,6 +2,8 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {withMemoryConsumption} from '../memory/memoryGovernance';
+
 import {AsyncLocalStorage} from 'async_hooks';
 
 import type {RecordedProductionRuntimeKind} from '../../agentRuntime/runtimeKinds';
@@ -288,7 +290,8 @@ export function withRunManifestLifecycle<T>(
 ): T {
   const inherited = currentRunManifestAttributionSink();
   resolveRunManifestAttributionSink(lifecycle.builder, inherited);
-  const runWithManifest = () => context.run(lifecycle.builder, callback);
+  const runWithManifest = () => context.run(lifecycle.builder, () =>
+    withMemoryConsumption({...lifecycle.identity.scope, runId: lifecycle.identity.runId}, callback));
   return lifecycle.runtimeRegistrySnapshot
     ? withEffectiveRuntimeRegistrySnapshot(
         lifecycle.runtimeRegistrySnapshot,

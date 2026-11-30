@@ -1086,3 +1086,10 @@ legacy agent API base 会被 `rejectLegacyAgentApi` 拒绝，避免外部继续�
 ### 火焰图
 
 `GET /api/flamegraph/:traceId/availability` 返回 trace 是否含 CPU 调用栈采样（Perfetto summary tree）；`POST /api/flamegraph/:traceId/analyze` 返回 `{success: true, analysis, aiSummary}`。两者都是全局非 workspace 接口（enterprise / OIDC 下 410），与 Critical path 一样先校验 traceId 和请求体、再校验 trace 属于调用方并要求 `trace:read`，然后才加载 trace。请求体可带 `startTs`、`endTs`、`packageName`、`threadName`、`sampleSource`、`maxNodes`、`minSampleCount`、`includeAi`、`question`；未声明字段会被丢弃。缺少 summary 模块或表的 trace processor 返回 `available: false`；其他查询失败重试一次后返回 500。`aiSummary`（feature `flamegraph_ai_summary`）的兜底规则与 Critical path 相同，包括 `agent:run` 要求和 `fallbackReason`；输出只有中文。客户端断开会取消未完成的查询和模型调用。失败返回 `{success: false, code, error}`，`code` 为 `invalid_trace_id`、`invalid_request_body`、`trace_not_found` 或 `flamegraph_failed`。原 `POST /api/flamegraph/:traceId/summarize`（把客户端提交的分析结果发给模型）已删除，没有调用方。
+
+
+记忆管理接口的写操作还要求 `self_evolution:curate`；晋升 reviewer 取自认证身份。
+`GET /api/memory/patterns` 查看已准入模式标识，
+`POST /api/memory/patterns/:entryId/withdraw` 撤回指定模式及其记录来源，
+`GET /api/memory/withdrawals` 查看当前 scope 的撤回记录。具体失效与恢复合同见
+[记忆治理](../architecture/memory-governance.md)。

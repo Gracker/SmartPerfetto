@@ -10,6 +10,7 @@ import {AnalysisHistoryStore, parseAnalysisHistoryTurn} from '../../services/ana
 import {clearCodeAwareOutputGuards, sanitizeCodeAwareText, sanitizeOwnerCodeAwareText} from '../../services/security/codeAwareOutputRegistry';
 import {renderRequiredLocalizedStrategyTemplate} from '../../agentv3/localizedStrategyTemplate';
 import {ConversationPendingContext} from '../../assistant/application/conversationPendingContext';
+import {bindMemoryResult, captureMemoryAuthority, withMemoryConsumption, withdrawMemory} from '../../services/memory/memoryGovernance';
 
 function turn(index = 0): AnalysisHistoryTurn {
   return toAnalysisHistoryTurn({id: `run-${index}`, turnIndex: index, traceId: 'trace', timestamp: index,
@@ -521,5 +522,42 @@ describe('typed analysis history', () => {
     expect(response.relatedTurnIds).toEqual(['run-4', 'run-3']);
     expect(JSON.parse(String(response.text))).toEqual(entries[0]);
     expect(reader.getTurns()).toEqual(entries);
+  });
+});
+
+
+describe('original-run memory authority in typed history', () => {
+  it('does not admit late legacy history by its timestamp and keeps newly stamped turns useful', () => {
+    const scope = {tenantId: 'history-authority', workspaceId: 'history-authority'};
+    const original = captureMemoryAuthority(scope);
+    const oldResult = withMemoryConsumption(scope, () => {
+      withdrawMemory({kind: 'pattern', id: 'withdrawn', actor: 'curator'}, scope);
+      // Completion after withdrawal still belongs to the run's original authority.
+      return bindMemoryResult({message: 'old learned context', completion: {status: 'completed'}});
+    });
+    const old = toAnalysisHistoryTurn({id: 'old-issued', turnIndex: 0, query: 'old', traceId: 'trace',
+      timestamp: Date.now() + 1_000_000, result: oldResult});
+    expect(old.memoryAuthority).toEqual(original);
+    const current = captureMemoryAuthority(scope);
+    const fresh = toAnalysisHistoryTurn({id: 'new-issued', turnIndex: 1, query: 'new', traceId: 'trace', timestamp: 1,
+      result: withMemoryConsumption(scope, () => bindMemoryResult({message: 'fresh analysis', completion: {status: 'completed'}}))});
+    const forged = toAnalysisHistoryTurn({id: 'forged', turnIndex: 2, query: 'forged', traceId: 'trace',
+      timestamp: Date.now() + 2_000_000,
+      result: {message: 'raw JSON is not authority', memoryAuthority: current} as never});
+    expect(forged.memoryAuthority).toBeUndefined();
+    const reader = createRuntimeAnalysisHistoryReader({options: scope, sessionId: 'history-authority', traceId: 'trace',
+      getTurns: () => [old, forged, parseAnalysisHistoryTurn(JSON.parse(JSON.stringify(fresh)))!], assertActive: () => {}});
+    expect(reader.getTurns().map(entry => entry.id)).toEqual(['new-issued']);
+    expect(reader.read({turnId: 'new-issued'}).text).not.toContain('memoryAuthority');
+    expect(renderAnalysisHistoryContext(reader.getTurns())).not.toContain(current.authorityId);
+  });
+
+  it('preserves stored original stamps but never stamps unknown or legacy JSON results', () => {
+    const result = withMemoryConsumption({}, () => bindMemoryResult({message: 'issued'}));
+    const issued = toAnalysisHistoryTurn({id: 'issued', turnIndex: 0, traceId: 'trace', timestamp: 1, query: 'q', result});
+    expect(parseAnalysisHistoryTurn(JSON.parse(JSON.stringify(issued)))?.memoryAuthority).toEqual(issued.memoryAuthority);
+    expect(toAnalysisHistoryTurn({id: 'copied', turnIndex: 1, traceId: 'trace', timestamp: 2, query: 'q',
+      result: JSON.parse(JSON.stringify(result))}).memoryAuthority).toBeUndefined();
+    expect(parseAnalysisHistoryTurn({...issued, memoryAuthority: {authorityId: 'invalid', revision: -1}})).toBeUndefined();
   });
 });

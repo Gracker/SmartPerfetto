@@ -2,6 +2,11 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {AnalysisContextAuthorizationChangedError} from '../services/resolvedAnalysisContext';
+import {bindEvaluationPromptText, currentEvaluationInjectionContract, discardPendingEvaluationPlacements, reconcileEvaluationPromptExposure} from '../services/selfEvolution/evaluationInjectionContext';
+import {discardMemoryConsumptionPlacement} from '../services/memory/memoryGovernance';
+import {memoryExposureAllowed, recordMemoryExposure, sqlMemoryProjection, sqlMemoryReference} from '../services/selfEvolution/memoryExposure';
+
 import {selectionContextForPrompt, type ClaudeAnalysisContext, type TraceCompleteness} from './types';
 import {defaultStrategyDetail, getFinalReportContract, loadPromptTemplate, promptDataEnvelope} from './strategyLoader';
 import {loadSourceUsePrompt} from '../services/codebase/sourceUseDecision';
@@ -339,7 +344,9 @@ function buildTypedTurnSystemPromptParts(
   };
   if (Object.values(history).some(value => value !== undefined)) data(4, 'conversation_context', history, false, true);
   data(4, 'runtime_evidence', context.runtimeEvidenceContext, false, true);
-  data(4, 'sql_error_pairs', context.sqlErrorFixPairs, true);
+  const sqlMemory = (context.sqlErrorFixPairs ?? []).filter(pair =>
+    memoryExposureAllowed(sqlMemoryReference(pair)));
+  data(4, 'sql_error_pairs', sqlMemory.length ? sqlMemory.map(sqlMemoryProjection) : undefined, true);
   data(4, 'pattern_context', context.patternContext, true);
   data(4, 'negative_pattern_context', context.negativePatternContext, true);
   data(4, 'case_background_context', context.caseBackgroundContext, true);
@@ -423,8 +430,43 @@ function buildTypedTurnSystemPromptParts(
   if (tokenCount() > maxTokens) {
     throw new Error(`[SystemPrompt] Typed turn context exceeds hard budget: ~${tokenCount()} tokens (budget: ${maxTokens})`);
   }
+  if (currentEvaluationInjectionContract() && context.quickMemoryContext &&
+    segments.some(segment => segment.label === 'conversation_context' && segment.truncated)) {
+    // A partial memory must not reach the provider with an absent/full receipt.
+    throw new Error('evaluation_memory_projection_truncated');
+  }
+  const removedMemoryPlacements = new Set<string>();
+  const memoryPlacements: Record<string, string[]> = {
+    pattern_context: ['system_prompt:pattern_memory'],
+    negative_pattern_context: ['system_prompt:negative_pattern_memory'],
+    case_background_context: ['system_prompt:case_background'],
+    conversation_context: context.quickMemoryContext ? ['system_prompt:quick_sql_memory', 'system_prompt:pattern_memory',
+      'system_prompt:negative_pattern_memory', 'system_prompt:case_background'] : [],
+  };
+  const retainedPlacements = new Set(segments.filter(segment => !segment.truncated)
+    .flatMap(segment => memoryPlacements[segment.label] ?? []));
+  const possiblyPresentPlacements = new Set(segments.flatMap(segment => memoryPlacements[segment.label] ?? []));
+  for (const placement of Object.values(memoryPlacements).flat()) {
+    if (!retainedPlacements.has(placement)) removedMemoryPlacements.add(placement);
+    // A truncated history may still contain part of the memory: retain its
+    // security fence even though it cannot prove a complete evaluation exposure.
+    if (!possiblyPresentPlacements.has(placement)) discardMemoryConsumptionPlacement(placement);
+  }
+  discardPendingEvaluationPlacements([...removedMemoryPlacements]);
+  const sqlSegment = segments.find(segment => segment.label === 'sql_error_pairs');
+  if (sqlSegment && !sqlSegment.truncated) {
+    for (const pair of sqlMemory) {
+      if (!recordMemoryExposure(sqlMemoryReference(pair), sqlMemoryProjection(pair), 'system_prompt:sql_error_pairs')) {
+        throw new AnalysisContextAuthorizationChangedError();
+      }
+    }
+    bindEvaluationPromptText('system_prompt:sql_error_pairs', sqlSegment.content);
+  }
   // Preserve cache order as well as segment metadata in both public builders.
   segments.sort((a, b) => a.tier - b.tier);
+  for (const placement of reconcileEvaluationPromptExposure(joinSegments(segments))) {
+    discardMemoryConsumptionPlacement(placement);
+  }
   return {
     stablePrefix: joinSegments(segments, segment => segment.tier <= 3),
     volatileSuffix: joinSegments(segments, segment => segment.tier === 4),

@@ -26,6 +26,7 @@ import {currentRunManifestAttributionSink} from '../selfEvolution/runManifestLif
 import {
   isEvaluationInjectionAllowed,
   registerEvaluationInjection,
+  bindEvaluationPromptText,
 } from '../selfEvolution/evaluationInjectionContext';
 
 const TEMPLATE_NAMES: Record<OutputLanguage, {context: string; line: string}> = {
@@ -112,7 +113,7 @@ export function buildCaseBackgroundContext(
       contentHash,
     );
   }
-  return context;
+  return bindEvaluationPromptText('system_prompt:case_background', context);
 }
 
 function findBackgroundCases(opts: {

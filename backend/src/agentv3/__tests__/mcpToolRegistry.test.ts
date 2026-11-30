@@ -11,6 +11,7 @@ import {createClaudeSdkMcpServer, createClaudeSdkToolFromSharedSpec} from '../..
 import {createRuntimeToolResult, readRuntimeToolResultFacts} from '../../agentRuntime/runtimeToolResult';
 import {recordPlanOrPrePlanToolCall} from '../planToolCallRecorder';
 import {isPolicyRefusalResult} from '../toolNarration';
+import {withMemoryConsumption} from '../../services/memory/memoryGovernance';
 import {createRuntimeRunAuthorization, isIssuedRunAuthorizationCheck} from '../../agentRuntime/runAuthorizationFence';
 import {RuntimeExecutionGuard} from '../../agentRuntime/runtimeExecutionGuard';
 import type {AnalysisPlanV3} from '../types';
@@ -131,7 +132,7 @@ describe('McpToolRegistry — basic registration', () => {
     expect(authorization.assertCurrentInTurn).not.toHaveBeenCalled();
   });
 
-  it('does not turn a factory-issued public fence into new private checks for ordinary tools', async () => {
+  it('does not turn a factory-issued public fence into new private checks for ordinary tools', async () => withMemoryConsumption({}, async () => {
     const lease = new RuntimeExecutionGuard().begin({runtime: 'openai-agents-sdk', sessionId: 'public-tool'});
     const {fence} = createRuntimeRunAuthorization({options: {}, executionLease: lease});
     const check = jest.spyOn(fence, 'assertCurrentInTurn');
@@ -146,7 +147,7 @@ describe('McpToolRegistry — basic registration', () => {
       expect(body).toHaveBeenCalledTimes(1);
       expect(check).not.toHaveBeenCalled();
     } finally {check.mockRestore(); lease.settle();}
-  });
+  }));
 
   it('fails a call whose own check saw the revoke only after the run cancel settled', async () => {
     const revoke = new Error('analysis_context_changed_restart_required');

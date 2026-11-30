@@ -6,6 +6,7 @@ import fs from 'fs';
 import fsp from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import {resolveMemoryGovernancePath, resolveMemoryAuthorityPath} from '../../runtimePaths';
 
 import { ENTERPRISE_FEATURE_FLAG_ENV } from '../../config';
 import { ENTERPRISE_DB_PATH_ENV, openEnterpriseDb } from '../enterpriseDb';
@@ -226,6 +227,56 @@ describe('enterprise migration phases', () => {
     }
   });
 
+  it('refuses a restore over withdrawal authority before changing any target', async () => {
+    const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'memory-restore-fence-'));
+    try {
+      const env = testEnv(tmpDir, 'retired');
+      env.SMARTPERFETTO_BACKEND_DATA_DIR = path.join(tmpDir, 'runtime');
+      env[DATA_DIR_ENV] = path.dirname(resolveMemoryGovernancePath(env));
+      const tracePath = path.join(env[UPLOAD_DIR_ENV], 'trace.json');
+      await writeText(tracePath, 'snapshot trace');
+      await writeText(resolveMemoryGovernancePath(env), 'old');
+      const manifest = await createEnterpriseMigrationSnapshot({env, snapshotRoot: path.join(tmpDir, 'snapshots')});
+      await writeText(tracePath, 'current trace');
+      await writeText(resolveMemoryGovernancePath(env), 'current withdrawals');
+      await expect(restoreEnterpriseMigrationSnapshot(manifest.snapshotDir, {env}))
+        .rejects.toThrow('memory_governance_restore_overlap');
+      expect(fs.readFileSync(tracePath, 'utf8')).toBe('current trace');
+      expect(fs.readFileSync(resolveMemoryGovernancePath(env), 'utf8'))
+        .toBe('current withdrawals');
+    } finally {
+      await fsp.rm(tmpDir, {recursive: true, force: true});
+    }
+  });
+
+  it('preserves live authority markers and refuses to recreate missing ones from an old snapshot', async () => {
+    const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'memory-restore-markers-'));
+    try {
+      const env = testEnv(tmpDir, 'retired');
+      env.SMARTPERFETTO_BACKEND_DATA_DIR = env[DATA_DIR_ENV];
+      const marker = resolveMemoryAuthorityPath(env);
+      const content = path.join(env[DATA_DIR_ENV], 'value.txt');
+      await writeText(marker, 'old marker');
+      const journal = resolveMemoryGovernancePath(env);
+      await writeText(journal, 'old journal');
+      await writeText(content, 'snapshot value');
+      const snapshot = await createEnterpriseMigrationSnapshot({env, snapshotRoot: path.join(tmpDir, 'snapshots')});
+      await fsp.unlink(marker);
+      await writeText(content, 'current value');
+      await expect(restoreEnterpriseMigrationSnapshot(snapshot.snapshotDir, {env}))
+        .rejects.toThrow('memory_governance_restore_authority_missing');
+      expect(fs.readFileSync(content, 'utf8')).toBe('current value');
+      await writeText(marker, 'current marker');
+      await writeText(journal, 'current journal');
+      await restoreEnterpriseMigrationSnapshot(snapshot.snapshotDir, {env});
+      expect(fs.readFileSync(marker, 'utf8')).toBe('current marker');
+      expect(fs.readFileSync(journal, 'utf8')).toBe('current journal');
+      expect(fs.readFileSync(content, 'utf8')).toBe('snapshot value');
+    } finally {
+      await fsp.rm(tmpDir, {recursive: true, force: true});
+    }
+  });
+
   it('creates dry-run fingerprints, filesystem snapshots, DB snapshots, and restores them', async () => {
     const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'smartperfetto-migration-snapshot-'));
     try {
@@ -265,6 +316,9 @@ describe('enterprise migration phases', () => {
       });
       expect(fs.existsSync(path.join(manifest.snapshotDir, 'manifest.json'))).toBe(true);
       expect(fs.existsSync(manifest.databaseSnapshot.snapshotPath)).toBe(true);
+      await expect(restoreEnterpriseMigrationSnapshot(manifest.snapshotDir, {
+        env: {...env, SMARTPERFETTO_BACKEND_DATA_DIR: path.join(tmpDir, 'different-root')},
+      })).rejects.toThrow('memory_governance_restore_authority_mismatch');
 
       await fsp.rm(env[UPLOAD_DIR_ENV], {recursive: true, force: true});
       await fsp.rm(env[LOGS_DIR_ENV], {recursive: true, force: true});

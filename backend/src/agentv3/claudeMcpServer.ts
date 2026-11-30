@@ -41,6 +41,12 @@ import {investigationProducerCatalog} from '../services/skillEngine/investigatio
 import { getWorkspaceSkillRegistry } from '../services/skillPacks/workspaceSkillRegistryProvider';
 import type {RunManifestAttributionSink} from '../types/selfEvolution';
 import {canonicalContentHash} from '../services/selfEvolution/canonicalJson';
+import {recordMemoryExposure, sqlMemoryReference} from '../services/selfEvolution/memoryExposure';
+import {patternMemoryContentHash, projectMemoryContentHash} from '../services/selfEvolution/memoryIdentity';
+import {isMemoryAvailable, withMemoryMutation} from '../services/memory/memoryGovernance';
+import {withFilesystemRegistryLockAsync} from '../services/filesystemRegistryLock';
+import {randomUUID} from 'node:crypto';
+import {memoryEvaluationNow, isMemoryEvaluationReadOnly} from '../services/selfEvolution/memoryEvaluationContext';
 import {
   currentRunManifestAttributionSink,
   resolveRunManifestAttributionSink,
@@ -105,7 +111,7 @@ import { isEvidenceCapableToolName, isInformationalToolName } from './types';
 import type { SqlSchemaEntry, SqlSchemaIndex, AnalysisNote, AnalysisPlanV3, PlanAspectWaiver, PlanPhase, PlanRevision, Hypothesis, HypothesisResolutionRecord, ToolCallRecord, UncertaintyFlag } from './types';
 import type { SceneType } from './sceneClassifier';
 import { summarizeSqlResult, type SqlSummary } from './sqlSummarizer';
-import { matchPatterns, matchNegativePatterns, extractTraceFeatures } from './analysisPatternMemory';
+import { matchPatterns, matchNegativePatterns, extractTraceFeatures, patternMemoryReference } from './analysisPatternMemory';
 import { loadSkillNotes } from './selfImprove/skillNotesInjector';
 import {
   getPerfettoStdlibModules,
@@ -1124,6 +1130,8 @@ interface SqlErrorFixPair {
   timestamp: number;
   /** See AnalysisPatternEntry.learningAdmission. */
   learningAdmission?: LearningAdmission;
+  sourceRunIds?: readonly string[];
+  memoryAuthority?: import('../services/memory/memoryGovernance').MemoryAuthority;
 }
 
 /**
@@ -1156,10 +1164,13 @@ export function loadLearnedSqlFixPairs(
     if (!fs.existsSync(logFile)) return [];
     const data = fs.readFileSync(logFile, 'utf-8');
     const pairs: SqlErrorFixPair[] = JSON.parse(data);
-    const cutoff = Date.now() - ERROR_FIX_PAIR_TTL_MS;
+    const cutoff = memoryEvaluationNow() - ERROR_FIX_PAIR_TTL_MS;
     // Only return admitted pairs that have successful fixes and are within TTL
     return pairs
       .filter(p => p.fixedSql && p.timestamp >= cutoff && isAdmittedLearning(p))
+      .map(p => ({...p, sourceRunIds: p.sourceRunIds ?? [p.learningAdmission!.runId],
+        memoryAuthority: p.learningAdmission!.memoryAuthority}))
+      .filter(p => isMemoryAvailable(sqlMemoryReference(p), scope))
       .slice(-maxPairs);
   } catch {
     return [];
@@ -1171,36 +1182,53 @@ async function logSqlErrorFixPair(
   scope: KnowledgeScope | undefined,
   learning: DurableLearningPermission,
 ): Promise<void> {
+  if (isMemoryEvaluationReadOnly()) return;
   const learningAdmission = admitLearnedEntry(learning, pair.timestamp);
   if (!learningAdmission) return;
+  pair = {...pair, sourceRunIds: [learningAdmission.runId], memoryAuthority: learningAdmission.memoryAuthority};
+  if (!isMemoryAvailable(sqlMemoryReference(pair), scope)) return;
   try {
     const logFile = sqlErrorLogFile(scope);
-    let pairs: SqlErrorFixPair[] = [];
-    try {
-      const data = await fs.promises.readFile(logFile, 'utf-8');
-      pairs = JSON.parse(data);
-    } catch { /* fresh start */ }
-    // Deduplicate: if an equivalent admitted error+fix pair already exists,
-    // update its timestamp instead of appending. An unadmitted pair is never
-    // refreshed, so it ages out.
-    const existingIdx = pairs.findIndex(p => isAdmittedLearning(p) &&
-      p.errorMessage === pair.errorMessage && p.fixedSql === pair.fixedSql
-    );
-    if (existingIdx >= 0) {
-      pairs[existingIdx].timestamp = pair.timestamp;
-    } else {
-      pairs.push({...pair, learningAdmission});
-    }
-    // Keep the last 200 pairs; capacity evicts unadmitted pairs first.
-    if (pairs.length > 200) {
-      const unadmitted = pairs.filter(p => !isAdmittedLearning(p));
-      pairs = [...unadmitted, ...pairs.filter(isAdmittedLearning)].slice(-200);
-    }
-    await fs.promises.mkdir(path.dirname(logFile), { recursive: true });
-    // Atomic write: write to tmp file, then rename
-    const tmpFile = logFile + '.tmp';
-    await fs.promises.writeFile(tmpFile, JSON.stringify(pairs));
-    await fs.promises.rename(tmpFile, logFile);
+    await withFilesystemRegistryLockAsync(logFile, 'sql_learning_busy', async lease => {
+      let pairs: SqlErrorFixPair[] = [];
+      try {
+        const data = await fs.promises.readFile(logFile, 'utf-8');
+        pairs = JSON.parse(data);
+      } catch { /* fresh start */ }
+      // Deduplicate: if an equivalent admitted error+fix pair already exists,
+      // update its timestamp instead of appending. An unadmitted pair is never
+      // refreshed, so it ages out.
+      const existingIdx = pairs.findIndex(p => isAdmittedLearning(p) &&
+        isMemoryAvailable(sqlMemoryReference({...p, memoryAuthority: p.learningAdmission?.memoryAuthority}), scope) &&
+        p.errorMessage === pair.errorMessage && p.fixedSql === pair.fixedSql
+      );
+      if (existingIdx >= 0) {
+        const existing = pairs[existingIdx];
+        existing.timestamp = pair.timestamp;
+        existing.sourceRunIds = [...new Set([...(existing.sourceRunIds ??
+          (existing.learningAdmission ? [existing.learningAdmission.runId] : [])), ...pair.sourceRunIds!])];
+      } else {
+        pairs.push({...pair, learningAdmission});
+      }
+      // Keep the last 200 pairs; capacity evicts unadmitted pairs first.
+      if (pairs.length > 200) {
+        const unadmitted = pairs.filter(p => !isAdmittedLearning(p));
+        pairs = [...unadmitted, ...pairs.filter(isAdmittedLearning)].slice(-200);
+      }
+      await fs.promises.mkdir(path.dirname(logFile), { recursive: true });
+      // Atomic write: write to tmp file, then rename
+      const tmpFile = `${logFile}.${randomUUID()}.tmp`;
+      await fs.promises.writeFile(tmpFile, JSON.stringify(pairs));
+      try {
+        withMemoryMutation(() => {
+          if (!admitLearnedEntry(learning, pair.timestamp) || !isMemoryAvailable(sqlMemoryReference(pair), scope)) return;
+          lease.assertHeld();
+          fs.renameSync(tmpFile, logFile);
+        }, scope);
+      } finally {
+        fs.rmSync(tmpFile, {force: true});
+      }
+    });
   } catch (err) {
     console.warn('[ClaudeMCP] Failed to log SQL error-fix pair:', (err as Error).message);
   }
@@ -3185,6 +3213,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
         // the agent's context with unrelated guidance.
         let skillNotesPrefix = '';
         if (skillNotesBudget && result.success) {
+          const notesExposureCursor = evaluationExposureCursor();
           try {
             const candidates = loadSkillNotes(result.skillId || skillId);
             if (candidates.length > 0) {
@@ -3192,6 +3221,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
               if (consumed) skillNotesPrefix = `${consumed.text}\n\n`;
             }
           } catch (err) {
+            discardPendingEvaluationExposures(notesExposureCursor);
             console.warn('[invoke_skill] skill notes injection failed:', (err as Error).message);
           }
         }
@@ -5808,7 +5838,9 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
         projectKey: project_key,
         scope,
         topK: top_k ?? 5,
-      }, knowledgeScope);
+      }, knowledgeScope).filter(hit => recordMemoryExposure(
+        {kind: 'project_memory', id: hit.entry.entryId, contentHash: projectMemoryContentHash(hit.entry)}, hit, 'mcp:recall_project_memory',
+        knowledgeScope, runManifestAttributionSink));
       return {
         content: [{
           type: 'text' as const,
@@ -7037,22 +7069,28 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
         };
       }
 
-      const positive = positiveMatches.map(m => ({
+      const positive = positiveMatches.flatMap(m => {
+        const value = {
         sceneType: m.sceneType,
         architectureType: m.architectureType,
         score: Math.round(m.score * 100),
         insights: m.keyInsights.slice(0, 3),
         matchCount: m.matchCount,
-      }));
+        };
+        return recordMemoryExposure({...patternMemoryReference(m), contentHash: patternMemoryContentHash(m)},
+        value, 'mcp:recall_patterns', knowledgeScope, runManifestAttributionSink) ? [value] : [];
+      });
 
-      const negative = negativeMatches.flatMap(m =>
-        m.failedApproaches.slice(0, 3).map(a => ({
+      const negative = negativeMatches.flatMap(m => {
+        const values = m.failedApproaches.slice(0, 3).map(a => ({
           type: a.type,
           approach: a.approach,
           reason: a.reason,
           workaround: a.workaround,
-        }))
-      );
+        }));
+        return recordMemoryExposure({...patternMemoryReference(m), contentHash: patternMemoryContentHash(m)},
+        values, 'mcp:recall_patterns', knowledgeScope, runManifestAttributionSink) ? values : [];
+      });
 
       return {
         content: [{ type: 'text' as const, text: JSON.stringify({

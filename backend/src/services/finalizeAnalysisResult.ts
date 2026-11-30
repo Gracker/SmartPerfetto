@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {copyMemoryResultStamp} from './memory/memoryGovernance';
 import {randomUUID} from 'node:crypto';
 import type {AnalysisResult} from '../agent/core/orchestratorTypes';
 import type {ConclusionContract} from '../agent/core/conclusionContract';
@@ -299,6 +300,7 @@ export async function finalizeAnalysisResult(input: FinalizeAnalysisResultInput)
       providerId: input.scene.providerId, runtimeKind: result.completion?.runtimeKind,
       registryFingerprint: context?.strategyRegistry.registryFingerprint,
     }) : undefined;
+    copyMemoryResultStamp(input.result, result);
     return {result, qualityIssue,
       ...(scenePublication ? {scenePublication} : {}),
       ...(canonical.conversationOutcome ? {conversationOutcome: {...canonical.conversationOutcome, message: result.conclusion}} : {})};

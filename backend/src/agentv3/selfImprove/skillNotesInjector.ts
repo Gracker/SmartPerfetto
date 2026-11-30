@@ -22,6 +22,8 @@
  * overshoot Chinese-heavy notes.
  */
 
+import {isMemoryAvailable, recordMemoryConsumption, productSkillNoteReference, type MemoryReference} from '../../services/memory/memoryGovernance';
+import {memoryEvaluationNow} from '../../services/selfEvolution/memoryEvaluationContext';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -31,6 +33,7 @@ import {
   type PersistedSkillNote,
 } from './skillNotesWriter';
 import {canonicalContentHash} from '../../services/selfEvolution/canonicalJson';
+import {skillNoteMemoryContentHash} from '../../services/selfEvolution/memoryIdentity';
 import {currentEffectiveRuntimeRegistrySnapshot} from '../../services/selfEvolution/effectiveRuntimeRegistryContext';
 import {currentRunManifestAttributionSink} from '../../services/selfEvolution/runManifestLifecycle';
 import {
@@ -51,6 +54,20 @@ export const QUICK_PATH_DEFAULT_TOTAL_TOKENS = 0;
 export const QUICK_PATH_MAX_TOTAL_TOKENS = 100;
 
 const DEFAULT_CURATED_NOTES_DIR = path.join(__dirname, '..', '..', '..', 'skills', 'curated_skill_notes');
+
+// Provenance comes from the loader path, never a field from note JSON.
+const productNoteOrigins = new WeakMap<object, string>();
+function skillNoteReference(note: PersistedSkillNote): MemoryReference {
+  return productNoteOrigins.get(note) === skillNoteContentHash(note)
+    ? productSkillNoteReference(note.id) : {kind: 'skill_note', id: note.id};
+}
+/** Preserve loader provenance through unchanged registry copies only. */
+export function cloneSkillNoteForRegistry(note: PersistedSkillNote): PersistedSkillNote {
+  const clone = JSON.parse(JSON.stringify(note)) as PersistedSkillNote;
+  const origin = productNoteOrigins.get(note);
+  if (origin && origin === skillNoteContentHash(clone) && origin === skillNoteContentHash(note)) productNoteOrigins.set(clone, origin);
+  return clone;
+}
 
 /**
  * Conservative token estimator: 3 chars/token favours English; the budget
@@ -105,7 +122,7 @@ export class SkillNotesBudget {
    * `skillId` within the same analysis returns null on the second call (we
    * don't want to inject the same notes twice).
    */
-  tryConsume(skillId: string, candidates: ReadonlyArray<PersistedSkillNote>, now: number = Date.now()): {
+  tryConsume(skillId: string, candidates: ReadonlyArray<PersistedSkillNote>, now: number = memoryEvaluationNow()): {
     text: string;
     tokensUsed: number;
   } | null {
@@ -135,6 +152,7 @@ export class SkillNotesBudget {
 
     const eligible = candidates
       .filter(n => n.cooldownUntil <= now)
+      .filter(note => isMemoryAvailable(skillNoteReference(note)))
       .filter(note => {
         const contentHash = skillNoteContentHash(note);
         return isEvaluationInjectionAllowed({
@@ -179,10 +197,12 @@ export class SkillNotesBudget {
     this.injected.add(skillId);
     const sink = currentRunManifestAttributionSink();
     for (const note of selected) {
+      recordMemoryConsumption(skillNoteReference(note), undefined, `skill:${skillId}`);
       registerEvaluationInjection({
         category: 'skillNotes',
         id: note.id,
         contentHash: skillNoteContentHash(note),
+        projectionHash: canonicalContentHash(renderNote(note)),
         placement: `skill:${skillId}`,
       });
       sink?.recordInjection(
@@ -257,6 +277,9 @@ export function loadSkillNotesFromSources(
     const file = path.join(dir, `${skillId}.notes.json`);
     if (!fs.existsSync(file)) continue;
     const parsed: SkillNotesFile = readSkillNotesFile(file);
+    if (dir === curatedDir) {
+      for (const note of parsed.notes) productNoteOrigins.set(note, skillNoteContentHash(note));
+    }
     merged.push(...parsed.notes);
   }
   // Dedupe by note id so a curated copy of the same note doesn't double up.
@@ -270,14 +293,7 @@ export function loadSkillNotesFromSources(
 }
 
 export function skillNoteContentHash(note: PersistedSkillNote): string {
-  return canonicalContentHash({
-    failureCategory: note.failureCategory,
-    failureModeHash: note.failureModeHash ?? null,
-    evidenceSummary: note.evidenceSummary,
-    candidateKeywords: note.candidateKeywords,
-    candidateConstraints: note.candidateConstraints,
-    candidateCriticalTools: note.candidateCriticalTools,
-  });
+  return skillNoteMemoryContentHash(note);
 }
 
 function materializeEvaluationSkillNote(

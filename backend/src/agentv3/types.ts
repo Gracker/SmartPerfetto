@@ -139,7 +139,7 @@ export interface ClaudeAnalysisContext {
   /** Names of available sub-agents (when sub-agent mode is enabled) */
   availableAgents?: string[];
   /** Past SQL error-fix pairs for in-context learning */
-  sqlErrorFixPairs?: Array<{ errorSql: string; errorMessage: string; fixedSql: string }>;
+  sqlErrorFixPairs?: Array<{ errorSql: string; errorMessage: string; fixedSql: string; sourceRunIds?: readonly string[]; memoryAuthority?: import('../services/memory/memoryGovernance').MemoryAuthority }>;
   /** Cross-session analysis pattern context (P2-2: Long-term memory) */
   patternContext?: string;
   /** Cross-session negative pattern context (P1: 负面记忆) */
@@ -640,6 +640,12 @@ export interface AnalysisPatternEntry {
   lastFeedbackAt?: number;
   /** Provenance fields tying this entry to the originating run. */
   provenance?: PatternProvenance;
+  /** Independent source runs retained across merges; retrieval never adds support. */
+  sourceRunIds?: string[];
+  provenanceHistory?: PatternProvenance[];
+  /** Lifecycle confirmation is not evidence validation. */
+  supportLevel?: 'unverified';
+  revision?: number;
   /** Proof that a public run wrote it; an entry without one is never read or merged into. */
   learningAdmission?: LearningAdmission;
   /**
@@ -676,6 +682,12 @@ export interface NegativePatternEntry {
   lastFeedbackAt?: number;
   /** Provenance fields tying this entry to the originating run. */
   provenance?: PatternProvenance;
+  /** Independent source runs retained across merges; retrieval never adds support. */
+  sourceRunIds?: string[];
+  provenanceHistory?: PatternProvenance[];
+  /** Lifecycle confirmation is not evidence validation. */
+  supportLevel?: 'unverified';
+  revision?: number;
   /** See AnalysisPatternEntry.learningAdmission. */
   learningAdmission?: LearningAdmission;
   /** Bucket key for quota-fair eviction (negative form: scene::arch::failureModeHash). */

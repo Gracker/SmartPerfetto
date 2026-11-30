@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {copyMemoryResultStamp} from '../memory/memoryGovernance';
 import {localize, type OutputLanguage} from '../../agentv3/outputLanguage';
 import type {SessionStateSnapshot} from '../../agentv3/sessionStateSnapshot';
 import type {AnalysisResult} from '../../agent/core/orchestratorTypes';
@@ -956,7 +957,9 @@ export function projectPrivateSessionStateSnapshot(
 
 /** Owner-authenticated surfaces retain source quotations; strict projectors remain the log/public default. */
 export function projectOwnerAnalysisResult(...args: Parameters<typeof projectPrivateAnalysisResult>): AnalysisResult {
-  return withOwnerCodeAwareProjection(() => projectPrivateAnalysisResult(...args));
+  const projected = withOwnerCodeAwareProjection(() => projectPrivateAnalysisResult(...args));
+  copyMemoryResultStamp(args[1], projected);
+  return projected;
 }
 /**
  * A stored result as every owner surface serves it: the owner projection for a
@@ -966,9 +969,11 @@ export function projectOwnerAnalysisResult(...args: Parameters<typeof projectPri
 export function projectStoredAnalysisResultForOwner(
   restricted: boolean, sessionId: string, result: AnalysisResult, language: OutputLanguage,
 ): AnalysisResult {
-  return restricted
+  const projected = restricted
     ? projectOwnerAnalysisResult(sessionId, result, language)
     : copyAnalysisResultForSnapshot(result);
+  copyMemoryResultStamp(result, projected);
+  return projected;
 }
 export function projectOwnerConclusion(...args: Parameters<typeof projectPrivateConclusion>): string {
   return withOwnerCodeAwareProjection(() => projectPrivateConclusion(...args));

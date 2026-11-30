@@ -30,7 +30,18 @@ export interface EvaluationSkillNoteV1 {
   keywords: string[];
 }
 
+export interface EvaluationMemorySelectionV1 {
+  kind: 'memory_selection';
+  /** All memory versions available to this experiment, shared by both roles. */
+  universe: EvaluationInjectionRefV1[];
+  baseline: EvaluationInjectionRefV1[];
+  candidate: EvaluationInjectionRefV1[];
+  scoringClockMs: number;
+  corpusHash: string;
+}
+
 export type EvaluationTreatmentEntryV1 =
+  | EvaluationMemorySelectionV1
   | {
       kind: 'skill_note';
       op: 'add' | 'modify' | 'remove';
@@ -86,6 +97,7 @@ export interface EvaluationRoleVariantV1 {
     EvaluationTreatmentEntryV1,
     {kind: 'retire_injection'}
   >>;
+  memorySelection?: EvaluationMemorySelectionV1;
   artifactCreatedAtMs: number;
   treatmentGeneration: string;
   materializedInputHash: string;
@@ -196,6 +208,10 @@ export function evaluationRoleVariantRefs(input: {
       contentHash: retired.injectionContentHash,
     }, 'baseline');
   }
+  if (variant.memorySelection) {
+    treatmentNamespaceRefs.push(...variant.memorySelection.universe);
+    materializedRefs.push(...variant.memorySelection[input.role]);
+  }
   return {
     materializedRefs: normalizeInjectionRefs(materializedRefs),
     treatmentNamespaceRefs: normalizeInjectionRefs(treatmentNamespaceRefs),
@@ -274,6 +290,37 @@ function normalizeEntry(value: unknown): EvaluationTreatmentEntryV1 {
     throw new Error('evaluation_treatment_inert_injection_target');
   }
   const entry = value as EvaluationTreatmentEntryV1;
+  if (entry.kind === 'memory_selection') {
+    exactKeys(entry, ['kind', 'universe', 'baseline', 'candidate', 'scoringClockMs', 'corpusHash'],
+      'evaluation_treatment_entry_unknown_field');
+    const refs = (value: EvaluationInjectionRefV1[]) => {
+      if (!Array.isArray(value)) throw new Error('evaluation_memory_refs_invalid');
+      for (const ref of value) {
+        if (!ref || !['patterns', 'skillNotes'].includes(ref.category)) {
+          throw new Error('evaluation_memory_category_invalid');
+        }
+        exactKeys(ref, ['category', 'id', 'contentHash'], 'evaluation_memory_ref_unknown_field');
+        nonempty(ref.id, 'evaluation_memory_ref_id_invalid');
+        assertHash(ref.contentHash, 'evaluation_memory_ref_hash_invalid');
+      }
+      const normalized = normalizeInjectionRefs(value);
+      if (normalized.length !== value.length) throw new Error('evaluation_memory_ref_duplicate');
+      return normalized;
+    };
+    const universe = refs(entry.universe);
+    const baseline = refs(entry.baseline);
+    const candidate = refs(entry.candidate);
+    const keys = new Set(universe.map(ref => canonicalJsonString(ref)));
+    if (!universe.length || [...baseline, ...candidate].some(ref => !keys.has(canonicalJsonString(ref)))) {
+      throw new Error('evaluation_memory_selection_outside_universe');
+    }
+    if (!Number.isSafeInteger(entry.scoringClockMs) || entry.scoringClockMs < 0) {
+      throw new Error('evaluation_memory_clock_invalid');
+    }
+    return immutableCanonicalSnapshot({kind: 'memory_selection', universe, baseline, candidate,
+      scoringClockMs: entry.scoringClockMs,
+      corpusHash: assertHash(entry.corpusHash, 'evaluation_memory_corpus_hash_invalid')});
+  }
   if (entry.kind === 'skill_note') {
     exactKeys(
       entry,
@@ -419,6 +466,10 @@ export function createEvaluationTreatmentArtifact(input: Omit<
 >): EvaluationTreatmentArtifactV1 {
   if (!input.entries.length) throw new Error('evaluation_treatment_entries_empty');
   const entries = input.entries.map(normalizeEntry);
+  // A memory-only experiment never changes skills/strategies or activates an overlay.
+  if (entries.some(entry => entry.kind === 'memory_selection') && entries.length !== 1) {
+    throw new Error('evaluation_memory_selection_must_be_standalone');
+  }
   const targetKeys = entries.flatMap(entry => {
     if (entry.kind === 'skill_note') {
       return [`skill_note\0${entry.skillId}\0${entry.noteId}`];
@@ -538,6 +589,7 @@ export function resolveEvaluationRoleVariant(input: {
     entry.kind === 'skill_note' ? [entry] : []);
   const retiredInjections = artifact.entries.flatMap(entry =>
     entry.kind === 'retire_injection' ? [entry] : []);
+  const memorySelection = artifact.entries.find((entry): entry is EvaluationMemorySelectionV1 => entry.kind === 'memory_selection');
   const artifactCreatedAtMs = Date.parse(artifact.createdAt);
   const materializedInputHash = canonicalContentHash({
     sourceCandidateContentHash: artifact.sourceCandidateContentHash,
@@ -550,6 +602,7 @@ export function resolveEvaluationRoleVariant(input: {
     phaseHintDeltas: [],
     skillNoteDeltas,
     retiredInjections,
+    ...(memorySelection ? {memorySelection} : {}),
     artifactCreatedAtMs,
   });
   return immutableCanonicalSnapshot({
@@ -564,6 +617,7 @@ export function resolveEvaluationRoleVariant(input: {
     strategyContributions,
     skillNoteDeltas,
     retiredInjections,
+    ...(memorySelection ? {memorySelection} : {}),
     artifactCreatedAtMs,
     treatmentGeneration: `evaluation:${canonicalContentHash({
       artifactContentHash: artifact.contentHash,

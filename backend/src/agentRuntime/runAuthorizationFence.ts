@@ -2,6 +2,8 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {captureMemoryConsumptionCheck} from '../services/memory/memoryGovernance';
+
 import {setImmediate} from 'node:timers';
 
 import type {AnalysisOptions} from '../agent/core/orchestratorTypes';
@@ -18,8 +20,8 @@ import type {RuntimeExecutionLease} from './runtimeExecutionGuard';
 /** The one check every model dispatch and tool boundary of a run makes. */
 export interface RunAuthorizationCheck {
   /**
-   * False for a run without private context: there is nothing a revoke could
-   * withdraw, so every check passes and no tool is wrapped.
+   * Whether private source/knowledge authorization is enforced. Memory
+   * authorization is checked independently for every issued run context.
    */
   readonly enforced: boolean;
   /**
@@ -78,6 +80,7 @@ export function createRuntimeRunAuthorization(input: {
   stopNative?: (error: AnalysisContextAuthorizationChangedError) => void | Promise<unknown>;
 }): RuntimeRunAuthorization {
   const {options, executionLease} = input;
+  const assertMemoryConsumptionCurrent = captureMemoryConsumptionCheck();
   const enforced = analysisHasPrivateContext(options);
   const scope = resolveKnowledgeScope(options);
   const fingerprint = enforced ? requireAdmittedAnalysisContextFingerprint(options.analysisContextFingerprint) : '';
@@ -102,8 +105,9 @@ export function createRuntimeRunAuthorization(input: {
     enforced,
     assertCurrent() {
       if (revoked) throw revoked;
-      if (!enforced) return;
       try {
+        assertMemoryConsumptionCurrent();
+        if (!enforced) return;
         assertCurrentAnalysisContextAuthorization(options, scope, fingerprint);
       } catch (error) {
         if (error instanceof AnalysisContextAuthorizationChangedError) end(error);
@@ -114,6 +118,11 @@ export function createRuntimeRunAuthorization(input: {
     },
     assertCurrentInTurn() {
       if (revoked) throw revoked;
+      // Memory withdrawals are durable and may come from another process.
+      try {assertMemoryConsumptionCurrent();} catch (error) {
+        if (error instanceof AnalysisContextAuthorizationChangedError) end(error);
+        throw error;
+      }
       if (verifiedGeneration !== authorizationRegistryWriteGeneration()) fence.assertCurrent();
     },
     revoke: () => end(revoked ?? new AnalysisContextAuthorizationChangedError()),

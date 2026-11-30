@@ -9,6 +9,7 @@ import {
 } from '../../agentv3/strategyLoader';
 import {
   loadSkillNotesFromSources,
+  cloneSkillNoteForRegistry,
   skillNoteContentHash,
   type NoteSourceOptions,
 } from '../../agentv3/selfImprove/skillNotesInjector';
@@ -185,7 +186,7 @@ function buildSkillNoteRegistrySnapshot(input: {
         input.baseSnapshot?.getSkillNotes(skillId)
         ?? loadSkillNotesFromSources(skillId, input.sourceOptions)
       )
-        .map(note => [note.id, frozenJsonClone(note)]),
+        .map(note => [note.id, deepFreeze(cloneSkillNoteForRegistry(note))]),
     ));
   }
   const targets = new Set<string>();

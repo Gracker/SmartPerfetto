@@ -2,6 +2,9 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {bindMemoryResult, readMemoryResultStamp, withMemoryConsumption} from '../memory/memoryGovernance';
+import {toAnalysisHistoryTurn} from '../../agentRuntime/analysisHistory';
+import {projectStoredAnalysisResultForOwner} from '../security/privateAnalysisProjection';
 import {afterEach, describe, expect, it, jest} from '@jest/globals';
 import type {AnalysisResult} from '../../agent/core/orchestratorTypes';
 import {renderConclusionContractSidecar, type ConclusionContract} from '../../agent/core/conclusionContract';
@@ -143,6 +146,22 @@ function fixture(options: {
 afterEach(() => {clearAllCodeAwareOutputGuards(); clearRunManifestLifecyclesForTests(); jest.useRealTimers();});
 
 describe('new finalization without model-authored declarations', () => {
+  it('carries only the original issued memory stamp through finalization and owner persistence', async () => {
+    const target = fixture();
+    withMemoryConsumption({}, () => bindMemoryResult(target.result));
+    const original = readMemoryResultStamp(target.result);
+    const finalized = await target.run();
+    expect(readMemoryResultStamp(finalized.result)).toEqual(original);
+    for (const restricted of [false, true]) {
+      const projected = projectStoredAnalysisResultForOwner(restricted, finalized.result.sessionId, finalized.result, 'en');
+      const turn = toAnalysisHistoryTurn({id: 'run', query: 'q', turnIndex: 0, traceId: 'trace', timestamp: 1, result: projected});
+      expect(turn.memoryAuthority).toEqual(original);
+      const raw = JSON.parse(JSON.stringify(projected));
+      expect(toAnalysisHistoryTurn({id: 'raw', query: 'q', turnIndex: 0, traceId: 'trace', timestamp: 2, result: raw}))
+        .not.toHaveProperty('memoryAuthority');
+    }
+  });
+
   it('delivers a plain answer with retired axes not_applicable, no claim verdict and no notice', async () => {
     const final = await fixture().run();
     expect(final.qualityIssue).toBeUndefined();

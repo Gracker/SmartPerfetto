@@ -62,7 +62,7 @@ describe('learning admission', () => {
 
   it('stamps an entry with the run that learned it, only under an issued permission', () => {
     const permission = grant();
-    expect(admitLearnedEntry(permission, 42)).toEqual({
+    expect(admitLearnedEntry(permission, 42)).toMatchObject({
       version: 1, basis: 'public_run', runId: 'run-a', admittedAt: 42,
     });
     for (const forged of [

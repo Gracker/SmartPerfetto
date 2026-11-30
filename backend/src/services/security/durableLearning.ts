@@ -2,6 +2,10 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {captureMemoryAuthority, isMemoryAuthorityCurrent, type MemoryAuthority} from '../memory/memoryGovernance';
+import {isMemoryEvaluationReadOnly} from '../selfEvolution/memoryEvaluationContext';
+import {resolveKnowledgeScope, type KnowledgeScope} from '../scopedKnowledgeStore';
+
 import type {AnalysisContextSelection} from '../resolvedAnalysisContext';
 import {
   analysisHasPrivateContext,
@@ -22,6 +26,7 @@ export interface LearningAdmission {
   basis: 'public_run';
   runId: string;
   admittedAt: number;
+  memoryAuthority?: MemoryAuthority;
 }
 
 declare const issuedBrand: unique symbol;
@@ -35,6 +40,7 @@ const permissionKey = Symbol('durableLearningPermission');
 // Resolving a grant and stamping an entry both accept only a permission object
 // issued here; a copy, a forged object or one rebuilt from JSON is not in it.
 const issuedPermissions = new WeakSet<object>();
+const issuedMemoryRevisions = new WeakMap<object, {scope: KnowledgeScope; authority: MemoryAuthority}>();
 
 function isIssuedPermission(value: unknown): value is DurableLearningPermission {
   return typeof value === 'object' && value !== null && issuedPermissions.has(value);
@@ -53,6 +59,8 @@ export function withDurableLearningPermission<T extends {runId?: string}>(
   if (!options.runId || privateContextRestrictsAudience(privateContext)) return options;
   const permission = Object.freeze({runId: options.runId});
   issuedPermissions.add(permission);
+  const scope = resolveKnowledgeScope(options);
+  issuedMemoryRevisions.set(permission, {scope, authority: captureMemoryAuthority(scope)});
   return {...options, [permissionKey]: permission};
 }
 
@@ -62,11 +70,14 @@ export function withDurableLearningPermission<T extends {runId?: string}>(
  * missing run id, or a selection that turned private all deny.
  */
 export function resolveDurableLearningPermission(
-  options: AnalysisContextSelection & {runId?: string},
+  options: AnalysisContextSelection & KnowledgeScope & {runId?: string},
 ): DurableLearningPermission | undefined {
   if (!Object.prototype.hasOwnProperty.call(options, permissionKey)) return undefined;
   const permission = (options as {[permissionKey]?: unknown})[permissionKey];
   if (!isIssuedPermission(permission) || permission.runId !== options.runId) return undefined;
+  const original = issuedMemoryRevisions.get(permission)?.scope;
+  const actual = resolveKnowledgeScope(options);
+  if (!original || original.tenantId !== actual.tenantId || original.workspaceId !== actual.workspaceId) return undefined;
   return analysisHasPrivateContext(options) ? undefined : permission;
 }
 
@@ -79,8 +90,10 @@ export function admitLearnedEntry(
   permission: DurableLearningPermission | undefined,
   now = Date.now(),
 ): LearningAdmission | undefined {
-  if (!isIssuedPermission(permission)) return undefined;
-  return {version: 1, basis: 'public_run', runId: permission.runId, admittedAt: now};
+  if (!isIssuedPermission(permission) || isMemoryEvaluationReadOnly()) return undefined;
+  const memory = issuedMemoryRevisions.get(permission);
+  if (!memory || !isMemoryAuthorityCurrent(memory.authority, memory.scope)) return undefined;
+  return {version: 1, basis: 'public_run', runId: permission.runId, admittedAt: now, memoryAuthority: memory.authority};
 }
 
 function isLearningAdmission(value: unknown): value is LearningAdmission {

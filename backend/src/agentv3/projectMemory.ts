@@ -52,12 +52,26 @@ import {
   enterpriseKnowledgeStoreEnabled,
   legacyKnowledgeFilesystemWritesEnabled,
   type KnowledgeScope,
+  resolveKnowledgeScope,
   getScopedKnowledgeRecord,
   listScopedKnowledgeRecords,
   removeScopedKnowledgeRecord,
   upsertScopedKnowledgeRecord,
 } from '../services/scopedKnowledgeStore';
 import {KnowledgeCurationError} from '../services/knowledgeCurationError';
+
+import {isMemoryAvailable, memoryAvailabilityCheck, withdrawMemory} from '../services/memory/memoryGovernance';
+
+function projectMemoryScopeAvailable(scope?: KnowledgeScope): boolean {
+  if (enterpriseKnowledgeStoreEnabled()) return true;
+  const owner = resolveKnowledgeScope(scope);
+  const local = resolveKnowledgeScope();
+  return owner.tenantId === local.tenantId && owner.workspaceId === local.workspaceId;
+}
+function requireProjectMemoryScope(scope?: KnowledgeScope): void {
+  if (!projectMemoryScopeAvailable(scope)) throw new KnowledgeCurationError(
+    'project_memory_db_authority_required', 'Scoped project memory requires DB-authoritative storage');
+}
 
 const VALID_PROMOTION_TRIGGERS: ReadonlySet<MemoryPromotionTrigger> = new Set([
   'user_feedback',
@@ -71,6 +85,8 @@ export interface PromotionAuditEntry {
   policy: MemoryPromotionPolicy;
   /** Wall-clock when the audit row was written (epoch ms). */
   auditedAt: number;
+  /** Writer-bound owner. Older unscoped file rows belong only to canonical local scope. */
+  owner?: {tenantId: string; workspaceId: string};
 }
 
 /** On-disk envelope. Schema mismatches load empty (file preserved). */
@@ -157,7 +173,11 @@ export class ProjectMemory {
     storageScope?: KnowledgeScope,
   ): void {
     this.load();
+    requireProjectMemoryScope(storageScope);
     this.assertSaveInvariants(entry);
+    if (!isMemoryAvailable({kind: 'project_memory', id: entry.entryId}, storageScope)) {
+      throw new KnowledgeCurationError('memory_entry_withdrawn', 'Memory entry has been withdrawn');
+    }
     if (legacyKnowledgeFilesystemWritesEnabled()) {
       this.entries.set(entry.entryId, entry);
       this.persist();
@@ -183,6 +203,8 @@ export class ProjectMemory {
     entryId: string,
     storageScope?: KnowledgeScope,
   ): ProjectMemoryEntry | undefined {
+    if (!projectMemoryScopeAvailable(storageScope)) return undefined;
+    if (!isMemoryAvailable({kind: 'project_memory', id: entryId}, storageScope)) return undefined;
     if (enterpriseKnowledgeStoreEnabled()) {
       return getScopedKnowledgeRecord<ProjectMemoryEntry>(
         KNOWLEDGE_KIND,
@@ -200,6 +222,14 @@ export class ProjectMemory {
     entryId: string,
     storageScope?: KnowledgeScope,
   ): boolean {
+    requireProjectMemoryScope(storageScope);
+    // Fence every reader, including already-loaded instances, before cleanup.
+    this.load();
+    const entry = enterpriseKnowledgeStoreEnabled()
+      ? getScopedKnowledgeRecord<ProjectMemoryEntry>(KNOWLEDGE_KIND, entryId, storageScope)?.record
+      : this.entries.get(entryId);
+    if (!entry) return false;
+    withdrawMemory({kind: 'project_memory', id: entryId, actor: storageScope?.userId ?? 'local-operator'}, storageScope);
     let removed = false;
     if (enterpriseKnowledgeDbWritesEnabled()) {
       removed = removeScopedKnowledgeRecord(KNOWLEDGE_KIND, entryId, storageScope) || removed;
@@ -207,7 +237,9 @@ export class ProjectMemory {
     if (legacyKnowledgeFilesystemWritesEnabled()) {
       this.load();
       const had = this.entries.delete(entryId);
-      if (had) this.persist();
+      if (had) {
+        try {this.persist();} catch (error) {this.entries.set(entryId, entry); throw error;}
+      }
       removed = had || removed;
     }
     return removed;
@@ -218,6 +250,7 @@ export class ProjectMemory {
     opts: ListOptions = {},
     storageScope?: KnowledgeScope,
   ): ProjectMemoryEntry[] {
+    if (!projectMemoryScopeAvailable(storageScope)) return [];
     this.load();
     let out = enterpriseKnowledgeStoreEnabled()
       ? listScopedKnowledgeRecords<ProjectMemoryEntry>(
@@ -229,6 +262,8 @@ export class ProjectMemory {
           },
         ).map(row => row.record)
       : Array.from(this.entries.values());
+    const available = memoryAvailabilityCheck(storageScope);
+    out = out.filter(entry => available({kind: 'project_memory', id: entry.entryId}));
     if (opts.scope) out = out.filter(e => e.scope === opts.scope);
     if (opts.projectKey)
       out = out.filter(e => e.projectKey === opts.projectKey);
@@ -249,6 +284,7 @@ export class ProjectMemory {
     opts: RecallOptions = {},
     storageScope?: KnowledgeScope,
   ): RecallHit[] {
+    if (!projectMemoryScopeAvailable(storageScope)) return [];
     this.load();
     const topK = opts.topK ?? 5;
     const wantedTags = opts.tags ? new Set(opts.tags) : null;
@@ -264,7 +300,9 @@ export class ProjectMemory {
         ).map(row => row.record)
       : Array.from(this.entries.values());
 
+    const available = memoryAvailabilityCheck(storageScope);
     for (const entry of entries) {
+      if (!available({kind: 'project_memory', id: entry.entryId})) continue;
       if (opts.scope && entry.scope !== opts.scope) continue;
       if (opts.projectKey && entry.projectKey !== opts.projectKey) continue;
       if (entry.unsupportedReason) continue;
@@ -295,6 +333,7 @@ export class ProjectMemory {
     policy: MemoryPromotionPolicy,
     storageScope?: KnowledgeScope,
   ): void {
+    requireProjectMemoryScope(storageScope);
     this.load();
     if (!VALID_PROMOTION_TRIGGERS.has(policy.trigger)) {
       throw new KnowledgeCurationError('memory_promotion_rejected',
@@ -323,7 +362,7 @@ export class ProjectMemory {
           storageScope,
         )?.record
       : this.entries.get(entryId);
-    if (!entry) {
+    if (!entry || !isMemoryAvailable({kind: 'project_memory', id: entryId}, storageScope)) {
       throw new KnowledgeCurationError('memory_entry_not_found', `Cannot promote: entry '${entryId}' not found`, 404);
     }
     if (entry.scope !== policy.fromScope) {
@@ -337,7 +376,9 @@ export class ProjectMemory {
       promotionLevel: (entry.promotionLevel ?? 0) + 1,
       promotionPolicy: policy,
     };
-    const auditEntry = {entryId, policy, auditedAt: Date.now()};
+    const owner = resolveKnowledgeScope(storageScope);
+    const auditEntry: PromotionAuditEntry = {entryId, policy, auditedAt: Date.now(),
+      owner: {tenantId: owner.tenantId, workspaceId: owner.workspaceId}};
     let auditRecorded = false;
     if (legacyKnowledgeFilesystemWritesEnabled()) {
       this.entries.set(entryId, promoted);
@@ -363,13 +404,20 @@ export class ProjectMemory {
   }
 
   /** Read-only view of the audit log, sorted by audit time ascending. */
-  getPromotionAudit(): PromotionAuditEntry[] {
+  getPromotionAudit(storageScope?: KnowledgeScope): PromotionAuditEntry[] {
+    if (!projectMemoryScopeAvailable(storageScope)) return [];
     this.load();
-    return [...this.auditLog].sort((a, b) => a.auditedAt - b.auditedAt);
+    const requested = resolveKnowledgeScope(storageScope);
+    const local = resolveKnowledgeScope();
+    return this.auditLog.filter(row => {
+      const owner = row.owner ?? local;
+      return owner.tenantId === requested.tenantId && owner.workspaceId === requested.workspaceId;
+    }).sort((a, b) => a.auditedAt - b.auditedAt);
   }
 
   /** Count entries currently in storage by scope. */
   getStats(storageScope?: KnowledgeScope): Record<'project' | 'world', number> {
+    if (!projectMemoryScopeAvailable(storageScope)) return {project: 0, world: 0};
     this.load();
     const out = {project: 0, world: 0};
     const entries = enterpriseKnowledgeStoreEnabled()
@@ -379,7 +427,9 @@ export class ProjectMemory {
           {rowScopePrefix: MEMORY_ROW_SCOPE_PREFIX},
         ).map(row => row.record)
       : Array.from(this.entries.values());
+    const available = memoryAvailabilityCheck(storageScope);
     for (const entry of entries) {
+      if (!available({kind: 'project_memory', id: entry.entryId})) continue;
       if (entry.scope === 'project') out.project++;
       else if (entry.scope === 'world') out.world++;
     }

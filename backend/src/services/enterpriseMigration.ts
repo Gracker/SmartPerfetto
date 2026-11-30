@@ -6,6 +6,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
+import {resolveMemoryGovernancePath, resolveMemoryAuthorityPath} from '../runtimePaths';
+
 import {
   ENTERPRISE_FEATURE_FLAG_ENV,
   resolveAuthConfig,
@@ -70,6 +72,8 @@ export interface EnterpriseMigrationSnapshotOptions {
 }
 
 export interface EnterpriseMigrationSnapshotManifest extends EnterpriseMigrationDryRunReport {
+  /** A restore must retain the withdrawal authority of the source data root. */
+  memoryGovernancePath?: string;
   snapshotId: string;
   snapshotDir: string;
   filesystemSnapshots: Array<{
@@ -546,6 +550,7 @@ export async function createEnterpriseMigrationSnapshot(
     ...dryRun,
     snapshotId,
     snapshotDir,
+    memoryGovernancePath: resolveMemoryGovernancePath(env),
     filesystemSnapshots,
     databaseSnapshot,
   };
@@ -574,11 +579,76 @@ function assertRestoreTargetSafe(targetPath: string): void {
   }
 }
 
+/** Resolve existing ancestors too, so a configured symlink cannot bypass the restore fence. */
+function canonicalRestorePath(value: string): string {
+  let ancestor = path.resolve(value);
+  const suffix: string[] = [];
+  while (!fs.existsSync(ancestor)) {
+    const parent = path.dirname(ancestor);
+    if (parent === ancestor) break;
+    suffix.unshift(path.basename(ancestor));
+    ancestor = parent;
+  }
+  return path.join(fs.realpathSync(ancestor), ...suffix);
+}
+
+function assertMemoryGovernanceOutsideRestore(
+  manifest: EnterpriseMigrationSnapshotManifest,
+  env: NodeJS.ProcessEnv,
+): void {
+  const authorityPath = resolveMemoryGovernancePath(env);
+  if (manifest.memoryGovernancePath && canonicalRestorePath(manifest.memoryGovernancePath) !== canonicalRestorePath(authorityPath)) {
+    throw new Error('memory_governance_restore_authority_mismatch');
+  }
+  const governance = canonicalRestorePath(path.dirname(authorityPath));
+  const markers = canonicalRestorePath(path.dirname(resolveMemoryAuthorityPath(env)));
+  const targets = manifest.filesystemSnapshots.filter(item => item.copied)
+    .map(item => item.sourcePath);
+  if (manifest.databaseSnapshot.copied) targets.push(resolveEnterpriseDbPath(env));
+  for (const target of targets) {
+    const resolved = canonicalRestorePath(target);
+    if (isUnderPath(resolved, governance)) {
+      throw new Error('memory_governance_restore_overlap');
+    }
+    if (isUnderPath(resolved, markers)) throw new Error('memory_governance_restore_overlap');
+  }
+  for (const item of manifest.filesystemSnapshots) {
+    const target = canonicalRestorePath(item.sourcePath);
+    if (!item.copied) continue;
+    for (const protectedRoot of [markers, governance]) {
+      if (!isUnderPath(protectedRoot, target)) continue;
+      const snapshotAuthority = path.join(item.snapshotPath, path.relative(target, protectedRoot));
+      if (!fs.existsSync(snapshotAuthority)) continue;
+      for (const name of fs.readdirSync(snapshotAuthority).filter(name => name.endsWith('.json'))) {
+        if (!fs.existsSync(path.join(protectedRoot, name))) throw new Error('memory_governance_restore_authority_missing');
+      }
+    }
+  }
+  if (fs.existsSync(markers)) {
+    for (const name of fs.readdirSync(markers).filter(name => name.endsWith('.json'))) {
+      if (!fs.existsSync(path.join(governance, name))) throw new Error('memory_governance_restore_authority_missing');
+    }
+  }
+}
+
+/** Clear a restored tree without deleting the live authority markers inside it. */
+function clearRestoreTree(target: string, preserved: readonly string[]): void {
+  if (!fs.existsSync(target) || preserved.includes(target)) return;
+  if (preserved.some(root => isUnderPath(root, target)) && fs.lstatSync(target).isDirectory()) {
+    for (const name of fs.readdirSync(target)) clearRestoreTree(path.join(target, name), preserved);
+    return;
+  }
+  fs.rmSync(target, {recursive: true, force: true});
+}
+
 export async function restoreEnterpriseMigrationSnapshot(
   snapshotDir: string,
   options: {env?: NodeJS.ProcessEnv; now?: Date} = {},
 ): Promise<EnterpriseMigrationRestoreResult> {
   const manifest = loadSnapshotManifest(path.resolve(snapshotDir));
+  const env = options.env ?? process.env;
+  // Validate every target before any deletion/copy. Withdrawal authority must never roll back.
+  assertMemoryGovernanceOutsideRestore(manifest, env);
   const restoredFilesystem: EnterpriseMigrationRestoreResult['restoredFilesystem'] = [];
   for (const item of manifest.filesystemSnapshots) {
     if (!item.copied || !fs.existsSync(item.snapshotPath)) {
@@ -590,12 +660,17 @@ export async function restoreEnterpriseMigrationSnapshot(
       continue;
     }
     assertRestoreTargetSafe(item.sourcePath);
-    fs.rmSync(item.sourcePath, {recursive: true, force: true});
-    fs.mkdirSync(path.dirname(item.sourcePath), {recursive: true});
+    const protectedRoots = [resolveMemoryAuthorityPath(env), resolveMemoryGovernancePath(env)]
+      .map(file => canonicalRestorePath(path.dirname(file)));
+    const canonicalTarget = canonicalRestorePath(item.sourcePath);
+    const target = protectedRoots.some(root => isUnderPath(root, canonicalTarget)) ? canonicalTarget : item.sourcePath;
+    clearRestoreTree(target, protectedRoots);
+    fs.mkdirSync(path.dirname(target), {recursive: true});
     if (item.kind === 'file') {
-      fs.copyFileSync(item.snapshotPath, item.sourcePath);
+      fs.copyFileSync(item.snapshotPath, target);
     } else {
-      fs.cpSync(item.snapshotPath, item.sourcePath, {recursive: true, force: true});
+      fs.cpSync(item.snapshotPath, target, {recursive: true, force: true,
+        filter: (_source, destination) => !protectedRoots.some(root => isUnderPath(path.resolve(destination), root))});
     }
     restoredFilesystem.push({
       label: item.label,
@@ -604,7 +679,6 @@ export async function restoreEnterpriseMigrationSnapshot(
     });
   }
 
-  const env = options.env ?? process.env;
   const targetDbPath = resolveEnterpriseDbPath(env);
   let restoredDb = false;
   if (manifest.databaseSnapshot.copied && fs.existsSync(manifest.databaseSnapshot.snapshotPath)) {

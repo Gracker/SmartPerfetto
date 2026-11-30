@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {withMemoryConsumption, assertMemoryConsumptionCurrent, bindMemoryResult} from '../../../services/memory/memoryGovernance';
 import {architectureForPackage, restoreArchitectureObservation} from '../../runtimeCache';
 import {resolveRuntimePerformanceRecorder} from '../../runtimePerformanceContext';
 
@@ -598,6 +599,19 @@ export class ClaudeRuntime extends EventEmitter implements IOrchestrator {
   }
 
   async analyze(
+    query: string,
+    sessionId: string,
+    traceId: string,
+    options: AnalysisOptions = {},
+  ): Promise<AnalysisResult> {
+    return withMemoryConsumption(options, async () => {
+      const result = await this.analyzeWithMemory(query, sessionId, traceId, options);
+      assertMemoryConsumptionCurrent();
+      return bindMemoryResult(result);
+    });
+  }
+
+  private async analyzeWithMemory(
     query: string,
     sessionId: string,
     traceId: string,
@@ -1884,7 +1898,7 @@ export class ClaudeRuntime extends EventEmitter implements IOrchestrator {
           complexity: 'complex',
           followUpType: ctx.previousTurns.length > 0 ? 'extend' : 'initial',
         },
-        {
+        bindMemoryResult({
           agentId: 'claude-agent',
           success: finalAnalysisResult.success,
           findings: finalAnalysisResult.findings,
@@ -1897,7 +1911,7 @@ export class ClaudeRuntime extends EventEmitter implements IOrchestrator {
           analysisContextFingerprint: options.analysisContextFingerprint,
           terminationReason: finalAnalysisResult.terminationReason,
           terminationMessage: finalAnalysisResult.terminationMessage,
-        },
+        }),
         finalAnalysisResult.findings,
       );
 
@@ -2658,7 +2672,7 @@ export class ClaudeRuntime extends EventEmitter implements IOrchestrator {
     const sqlErrorFixPairs = sqlErrors
       .filter((e: any) => e.fixedSql)
       .slice(-3)
-      .map((e: any) => ({ errorSql: e.errorSql, errorMessage: e.errorMessage, fixedSql: e.fixedSql }));
+      .map((e: any) => ({ errorSql: e.errorSql, errorMessage: e.errorMessage, fixedSql: e.fixedSql, memoryAuthority: e.memoryAuthority ?? e.learningAdmission?.memoryAuthority, sourceRunIds: e.sourceRunIds ?? (e.learningAdmission ? [e.learningAdmission.runId] : undefined) }));
 
     // Phase 13: System prompt assembly
     const traceInfo = this.traceProcessorService.getTrace?.(traceId);

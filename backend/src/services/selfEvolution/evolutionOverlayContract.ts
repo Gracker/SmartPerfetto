@@ -79,6 +79,8 @@ export function createEvolutionOverlayPayloadFromTreatmentEntry(
   entry: EvaluationTreatmentEntryV1,
 ): EvolutionOverlayPayloadV1 {
   switch (entry.kind) {
+    case 'memory_selection':
+      return fail('memory_selection_is_evaluation_only');
     case 'skill_overlay_delta':
       return parseEvolutionOverlayPayloadV1({
         schemaVersion: 1,

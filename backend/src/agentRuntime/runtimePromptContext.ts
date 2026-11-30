@@ -2,6 +2,9 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {bindEvaluationPromptText} from '../services/selfEvolution/evaluationInjectionContext';
+import {recordMemoryExposure, sqlMemoryReference} from '../services/selfEvolution/memoryExposure';
+
 import type { TraceDataset } from '../agent/core/orchestratorTypes';
 import type { QuickRunContextInjectedCounts } from '../agent/core/orchestratorTypes';
 import type { Finding, SubAgentResult } from '../agent/types';
@@ -201,6 +204,8 @@ export interface QuickMemoryContextInput {
     errorSql?: string;
     errorMessage?: string;
     fixedSql?: string;
+    sourceRunIds?: readonly string[];
+    memoryAuthority?: import('../services/memory/memoryGovernance').MemoryAuthority;
   }>;
   recentSqlResultsContext?: string;
   recentSqlResultsCount?: number;
@@ -274,9 +279,16 @@ export function buildQuickMemoryContextPayload(input: QuickMemoryContextInput): 
 
   const sqlPairs = (input.sqlErrorFixPairs ?? [])
     .filter(pair => pair.errorMessage && pair.fixedSql)
-    .slice(-3);
+    .slice(-3)
+    .map(pair => ({pair, projection: {
+      errorSql: compactForPrompt(pair.errorSql, 150),
+      errorMessage: compactForPrompt(pair.errorMessage, 100),
+      fixedSql: compactForPrompt(pair.fixedSql, 150),
+    }}))
+    .filter(({pair, projection}) => recordMemoryExposure(sqlMemoryReference(pair),
+      projection, 'system_prompt:quick_sql_memory'));
   if (sqlPairs.length > 0) {
-    const pairLines = sqlPairs.map((pair, index) => [
+    const pairLines = sqlPairs.map(({projection: pair}, index) => [
       `${index + 1}. ERROR: \`${compactForPrompt(pair.errorMessage, 100)}\``,
       `   BAD: \`${compactForPrompt(pair.errorSql, 150)}\``,
       `   FIX: \`${compactForPrompt(pair.fixedSql, 150)}\``,
@@ -312,6 +324,7 @@ export function buildQuickMemoryContextPayload(input: QuickMemoryContextInput): 
     outputLanguage,
     {context: parts.join('\n\n')},
   );
+  bindEvaluationPromptText('system_prompt:quick_sql_memory', text);
   return {
     text,
     counts,

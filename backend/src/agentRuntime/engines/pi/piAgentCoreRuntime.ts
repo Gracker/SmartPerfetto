@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 Gracker (Chris)
 // This file is part of SmartPerfetto. See LICENSE for details.
 
+import {withMemoryConsumption, assertMemoryConsumptionCurrent, bindMemoryResult} from '../../../services/memory/memoryGovernance';
 import {setTimeout as delay} from 'node:timers/promises';
 import {resolveRuntimePerformanceRecorder} from '../../runtimePerformanceContext';
 import {ensureRuntimeAdmission} from '../../runtimeTaskDeadline';
@@ -1372,6 +1373,19 @@ export class PiAgentCoreRuntime extends EventEmitter implements IOrchestrator {
     traceId: string,
     options: AnalysisOptions = {},
   ): Promise<AnalysisResult> {
+    return withMemoryConsumption(options, async () => {
+      const result = await this.analyzeWithMemory(query, sessionId, traceId, options);
+      assertMemoryConsumptionCurrent();
+      return bindMemoryResult(result);
+    });
+  }
+
+  private async analyzeWithMemory(
+    query: string,
+    sessionId: string,
+    traceId: string,
+    options: AnalysisOptions = {},
+  ): Promise<AnalysisResult> {
     options = {
       ...options,
       analysisMode: options.analysisMode ?? 'auto',
@@ -2383,14 +2397,14 @@ export class PiAgentCoreRuntime extends EventEmitter implements IOrchestrator {
         primaryGoal: query, aspects: [], expectedOutputType: 'diagnosis',
         complexity: prep.quickMode ? 'simple' : 'complex',
         followUpType: prep.previousTurns.length > 0 ? 'extend' : 'initial',
-      }, {
+      }, bindMemoryResult({
         agentId: 'pi-agent-core', success: result.success, findings: result.findings,
         confidence: result.confidence, message: result.conclusion, partial: result.partial,
         terminationReason: result.terminationReason, terminationMessage: result.terminationMessage,
         completion: result.completion, conclusionContract: result.conclusionContract,
         sourceDerived: privateAnalysisContext || undefined,
         analysisContextFingerprint: options.analysisContextFingerprint,
-      }, result.findings);
+      }), result.findings);
       const deadlineMs = getRunDeadlineMs();
       if (projected.deliveryContext) {
         attachFinalizationContext(result, {
@@ -2710,6 +2724,8 @@ export class PiAgentCoreRuntime extends EventEmitter implements IOrchestrator {
           errorSql: entry.errorSql,
           errorMessage: entry.errorMessage,
           fixedSql: entry.fixedSql,
+          memoryAuthority: entry.memoryAuthority ?? entry.learningAdmission?.memoryAuthority,
+          sourceRunIds: entry.sourceRunIds ?? (entry.learningAdmission ? [entry.learningAdmission.runId] : undefined),
         })),
       ...memoryContext,
       selectionContext,

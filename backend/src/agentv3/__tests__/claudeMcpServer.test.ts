@@ -29,6 +29,7 @@ import * as path from 'path';
 import Database from 'better-sqlite3';
 import type {QueryResult} from '../../services/traceProcessorService';
 import {OriginalTraceEvidenceRefusal, OriginalTraceEvidenceQueryUnknownError, type OriginalTraceEvidenceQueryOptions} from '../../services/originalTraceEvidence';
+import {withMemoryConsumption} from '../../services/memory/memoryGovernance';
 import {createRuntimeRunAuthorization} from '../../agentRuntime/runAuthorizationFence';
 import {RuntimeExecutionGuard} from '../../agentRuntime/runtimeExecutionGuard';
 import {getDefaultCodebaseRegistry, resetDefaultCodebaseRegistryForTests} from '../../services/codebase/defaultCodebaseServices';
@@ -240,6 +241,8 @@ jest.mock('../sqlSummarizer', () => ({
 }));
 
 jest.mock('../analysisPatternMemory', () => ({
+  patternMemoryReference: (entry: unknown) => jest.requireActual<typeof import('../analysisPatternMemory')>('../analysisPatternMemory')
+    .patternMemoryReference(entry as never),
   matchPatterns: jest.fn(() => []),
   matchNegativePatterns: jest.fn(() => []),
   extractTraceFeatures: jest.fn(() => ['arch:Standard']),
@@ -280,7 +283,7 @@ jest.mock('fs', () => {
       const p = args[0] as string;
       if (typeof p === 'string' && p.includes('perfettoSqlIndex.light.json')) return schemaFixture;
       if (typeof p === 'string' && p.includes('perfettoSqlIndex')) return '{"version":"1","generatedAt":"","templates":[]}';
-      if (typeof p === 'string' && p.includes('sql_learning')) return '[]';
+      if (typeof p === 'string' && p.includes('sql_learning') && p.endsWith('error_fix_pairs.json')) return '[]';
       return (actual as any).readFileSync(p, args[1]);
     }),
   };
@@ -300,6 +303,9 @@ import {
   type DurableLearningPermission,
 } from '../../services/security/durableLearning';
 import {matchPatterns} from '../analysisPatternMemory';
+import {ProjectMemory} from '../projectMemory';
+import * as skillNotesInjector from '../selfImprove/skillNotesInjector';
+import {patternMemoryContentHash} from '../../services/selfEvolution/memoryIdentity';
 import {normalizeWaitChainSelectors} from '../../services/criticalPathSelectors';
 import {createJsonSchemaFromZodRawShape} from '../../agentRuntime/runtimeToolSpec';
 import {SMARTPERFETTO_ADMITTED_RUNTIME_CANDIDATES_ENV} from '../../agentRuntime/runtimeCandidateAdmission';
@@ -334,6 +340,7 @@ import {makeSparkProvenance, type CaseNode} from '../../types/sparkContracts';
 import {
   assertEvaluationExposureMatchesContract,
   createEvaluationRoleInjectionContract,
+  registerEvaluationInjection,
   sealEvaluationExposureReceipt,
   withEvaluationInjectionContext,
 } from '../../services/selfEvolution/evaluationInjectionContext';
@@ -441,6 +448,7 @@ function createTestServer(options: {
   sourceDepthDecision?: SourceDepthDecisionV1;
   sourceDepthPolicy?: SourceDepthPolicy;
   durableLearning?: DurableLearningPermission;
+  skillNotesBudget?: Parameters<typeof createClaudeMcpServer>[0]['skillNotesBudget'];
 } = {}) {
   const analysisNotes: AnalysisNote[] = [];
   const hypotheses: Hypothesis[] = [];
@@ -524,6 +532,7 @@ function createTestServer(options: {
     analysisResultSnapshotRepository: options.analysisResultSnapshotRepository,
     knowledgeScope: options.knowledgeScope,
     durableLearning: options.durableLearning,
+    skillNotesBudget: options.skillNotesBudget,
     sessionId: options.sessionId,
     runId: options.runId,
     canInvokeTool: options.canInvokeTool,
@@ -795,7 +804,7 @@ describe('MCP original trace SQL context', () => {
     ['execute_sql_on', 'reference', false], ['execute_sql_on', 'reference', true],
   ] as const;
 
-  it.each(variants)('passes literal SQL and the same result through %s/%s summary=%s', async (toolName, trace, summary) => {
+  it.each(variants)('passes literal SQL and the same result through %s/%s summary=%s', async (toolName, trace, summary) => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const h = createTestServer({runAuthorization: fence, referenceTraceId: 'original-reference'});
     const nativeResult = {columns: ['dur'], rows: [[33]], durationMs: 7};
@@ -824,9 +833,9 @@ describe('MCP original trace SQL context', () => {
       const envelopes = h.emittedUpdates.filter(update => update.type === 'data').flatMap(update => update.content);
       expect(envelopes.some(envelope => envelope.meta?.queryReview?.observedExecution.executionContext === 'original_trace')).toBe(true);
     } finally {capture.mockRestore(); lease.settle();}
-  });
+  }));
 
-  it.each(['execute_sql', 'execute_sql_on'])('keeps omitted %s params hash and working namespace unchanged', async toolName => {
+  it.each(['execute_sql', 'execute_sql_on'])('keeps omitted %s params hash and working namespace unchanged', async toolName => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const h = createTestServer({runAuthorization: fence, referenceTraceId: 'original-reference'});
     h.mockTpService.query.mockResolvedValue({columns: ['dur'], rows: [[999]], durationMs: 1});
@@ -861,9 +870,9 @@ describe('MCP original trace SQL context', () => {
       expect(definition.shared.evidenceEffect).toBe('acquire');
       expect(definition.shared.role).toBeUndefined();
     } finally {lease.settle();}
-  });
+  }));
 
-  it.each(['execute_sql', 'execute_sql_on'])('preserves %s artifact context without an SSE emitter', async toolName => {
+  it.each(['execute_sql', 'execute_sql_on'])('preserves %s artifact context without an SSE emitter', async toolName => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const h = createTestServer({runAuthorization: fence, referenceTraceId: 'original-reference', emitUpdates: false});
     h.mockTpService.queryOriginalTraceEvidence.mockResolvedValue({columns: ['dur'], rows: Array.from({length: 51}, () => [33]), durationMs: 1});
@@ -876,18 +885,18 @@ describe('MCP original trace SQL context', () => {
       expect(payload.artifact.queryReview.observedExecution.executionContext).toBe('original_trace');
       expect(h.emittedUpdates).toHaveLength(0);
     } finally {lease.settle();}
-  });
+  }));
 
-  it.each(['invalid-context', null, {kind: 'original_trace'}])('does not reroute an invalid explicit context to working: %j', async executionContext => {
+  it.each(['invalid-context', null, {kind: 'original_trace'}])('does not reroute an invalid explicit context to working: %j', async executionContext => withMemoryConsumption({}, async () => {
     const h = createTestServer();
     const payload = await callTool(h.tools, 'execute_sql', {sql: 'SELECT dur FROM slice', executionContext});
     expect(payload).toMatchObject({success: false, error: 'invalid_sql_execution_context', executed: false});
     expect(payload).not.toHaveProperty('queryReview');
     expect(h.mockTpService.query).not.toHaveBeenCalled();
     expect(h.mockTpService.queryOriginalTraceEvidence).not.toHaveBeenCalled();
-  });
+  }));
 
-  it.each(['missing', 'shape', 'spread', 'json'])('refuses a %s fence before original reader dispatch', async kind => {
+  it.each(['missing', 'shape', 'spread', 'json'])('refuses a %s fence before original reader dispatch', async kind => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const fake = kind === 'missing' ? undefined : kind === 'shape'
       ? {...fence, enforced: true} : kind === 'spread' ? {...fence} : JSON.parse(JSON.stringify(fence));
@@ -901,9 +910,9 @@ describe('MCP original trace SQL context', () => {
       expect(h.mockTpService.query).not.toHaveBeenCalled();
       expect(h.artifactStore.store).not.toHaveBeenCalled();
     } finally {lease.settle();}
-  });
+  }));
 
-  it.each([false, true])('captures the original options fence once, initially present=%s', async present => {
+  it.each([false, true])('captures the original options fence once, initially present=%s', async present => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const h = createTestServer({runAuthorization: present ? fence : undefined});
     h.serverOptions.runAuthorization = present ? {...fence} : fence;
@@ -912,19 +921,19 @@ describe('MCP original trace SQL context', () => {
       expect(payload.success).toBe(present);
       expect(h.mockTpService.queryOriginalTraceEvidence).toHaveBeenCalledTimes(present ? 1 : 0);
     } finally {lease.settle();}
-  });
+  }));
 
-  it.each(['execute_sql', 'execute_sql_on'])('keeps %s acquisition blocked under existing_only', async toolName => {
+  it.each(['execute_sql', 'execute_sql_on'])('keeps %s acquisition blocked under existing_only', async toolName => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const h = createTestServer({runAuthorization: fence, referenceTraceId: 'original-reference', allowNewEvidence: false});
     try {
       expect(h.toolDefinitions.some(item => item.name === toolName)).toBe(false);
       expect(h.mockTpService.queryOriginalTraceEvidence).not.toHaveBeenCalled();
     } finally {lease.settle();}
-  });
+  }));
 
   it.each(['reader_unavailable', 'trace_not_authorized', 'source_unavailable', 'unsupported_query', 'processor_unavailable', 'capacity_unavailable'] as const)(
-    'returns closed %s refusal without fallback or executed review', async reason => {
+    'returns closed %s refusal without fallback or executed review', async reason => withMemoryConsumption({}, async () => {
       const {fence, lease} = publicRun();
       const h = createTestServer({runAuthorization: fence, referenceTraceId: 'original-reference'});
       const evidence = jest.requireActual<typeof import('../../services/evidence/evidenceCapture')>('../../services/evidence/evidenceCapture');
@@ -952,11 +961,11 @@ describe('MCP original trace SQL context', () => {
         expect(h.artifactStore.store).not.toHaveBeenCalled();
         expect(h.emittedUpdates.some(update => update.type === 'data')).toBe(false);
       } finally {capture.mockRestore(); lease.settle();}
-    },
+  }),
   );
 
   it.each([new OriginalTraceEvidenceQueryUnknownError(), new Error('PRIVATE_NATIVE_PATH_CANARY')])(
-    'keeps native failure without QueryResult execution unknown', async failure => {
+    'keeps native failure without QueryResult execution unknown', async failure => withMemoryConsumption({}, async () => {
       const {fence, lease} = publicRun();
       const h = createTestServer({runAuthorization: fence});
       h.mockTpService.queryOriginalTraceEvidence.mockRejectedValue(failure);
@@ -970,10 +979,10 @@ describe('MCP original trace SQL context', () => {
         expect(h.artifactStore.store).not.toHaveBeenCalled();
         expect(h.mockTpService.query).not.toHaveBeenCalled();
       } finally {lease.settle();}
-    },
+  }),
   );
 
-  it.each(['execute_sql', 'execute_sql_on'])('propagates %s owner changes without relying on cancellation wording', async toolName => {
+  it.each(['execute_sql', 'execute_sql_on'])('propagates %s owner changes without relying on cancellation wording', async toolName => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const h = createTestServer({runAuthorization: fence, referenceTraceId: 'original-reference'});
     try {
@@ -988,9 +997,9 @@ describe('MCP original trace SQL context', () => {
       expect(h.artifactStore.store).not.toHaveBeenCalled();
       expect(h.emittedUpdates.some(update => update.type === 'data')).toBe(false);
     } finally {lease.settle();}
-  });
+  }));
 
-  it.each(variants)('records actual QueryResult error context for %s/%s summary=%s', async (toolName, trace, summary) => {
+  it.each(variants)('records actual QueryResult error context for %s/%s summary=%s', async (toolName, trace, summary) => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const h = createTestServer({runAuthorization: fence, referenceTraceId: 'original-reference'});
     h.mockTpService.queryOriginalTraceEvidence.mockResolvedValue({columns: [], rows: [], durationMs: 1, error: 'query error'});
@@ -1001,9 +1010,9 @@ describe('MCP original trace SQL context', () => {
         queryReview: {observedExecution: {executed: true, executionContext: 'original_trace'}}});
       expect(h.mockTpService.query).not.toHaveBeenCalled();
     } finally {lease.settle();}
-  });
+  }));
 
-  it('keeps context from the actual branch when the caller changes its tag during the await', async () => {
+  it('keeps context from the actual branch when the caller changes its tag during the await', async () => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const h = createTestServer({runAuthorization: fence});
     let finish!: (value: QueryResult) => void;
@@ -1018,9 +1027,9 @@ describe('MCP original trace SQL context', () => {
       finish({columns: ['dur'], rows: [[33]], durationMs: 1});
       expect(await pending).toMatchObject({executionContext: 'original_trace', rows: [[33]]});
     } finally {lease.settle();}
-  });
+  }));
 
-  it('propagates public-run cancellation during the original read without capture', async () => {
+  it('propagates public-run cancellation during the original read without capture', async () => withMemoryConsumption({}, async () => {
     const {fence, lease} = publicRun();
     const h = createTestServer({runAuthorization: fence});
     const controller = new AbortController();
@@ -1046,9 +1055,9 @@ describe('MCP original trace SQL context', () => {
       expect(h.artifactStore.store).not.toHaveBeenCalled();
       expect(h.mockTpService.query).not.toHaveBeenCalled();
     } finally {finish(); capture.mockRestore(); lease.settle();}
-  });
+  }));
 
-  it.each(['before', 'during'])('uses a real private factory fence and registry revoke %s original query', async when => {
+  it.each(['before', 'during'])('uses a real private factory fence and registry revoke %s original query', async when => withMemoryConsumption({}, async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'original-mcp-auth-'));
     const previousLogDir = process.env.SMARTPERFETTO_BACKEND_LOG_DIR;
     process.env.SMARTPERFETTO_BACKEND_LOG_DIR = directory;
@@ -1095,7 +1104,7 @@ describe('MCP original trace SQL context', () => {
       resetDefaultCodebaseRegistryForTests();
       fs.rmSync(directory, {recursive: true, force: true});
     }
-  });
+  }));
 });
 
 describe('createClaudeMcpServer', () => {
@@ -10634,6 +10643,70 @@ describe('createClaudeMcpServer', () => {
 });
 
 describe('recall_patterns', () => {
+  it('selects stored memory independently from a model-generated recall query and records both projections', async () => {
+    const pattern = {id: 'stable-pattern', keyInsights: ['Stable stored lesson'], sceneType: 'scrolling',
+      architectureType: 'Standard', matchCount: 1, traceFeatures: ['scene:scrolling']};
+    const identity = {category: 'patterns' as const, id: pattern.id, contentHash: patternMemoryContentHash(pattern)};
+    const contract = createEvaluationRoleInjectionContract({role: 'candidate', mode: 'selective',
+      selected: {patterns: [identity], skillNotes: [], cases: [], phaseHints: [], knowledgeDocs: []},
+      reservedTreatmentNamespace: [identity], expectedMaterializedRefs: [identity], expectedObservedRefs: [],
+      optionalObservedRefs: [{ref: identity, minimumGuarantee: 'sdk_handoff_observed'}], forbiddenObservedRefs: []});
+    await withEvaluationInjectionContext({contract}, async () => {
+      const {tools} = createTestServer();
+      for (const [score, keywords] of [[0.35, ['binder']], [0.91, ['renderthread']]] as const) {
+        jest.mocked(matchPatterns).mockReturnValueOnce([{...pattern, score}] as never);
+        expect((await callTool(tools, 'recall_patterns', {keywords})).positivePatterns).toHaveLength(1);
+      }
+      const receipt = sealEvaluationExposureReceipt();
+      expect(receipt.observed).toHaveLength(2);
+      expect(new Set(receipt.observed.map(item => item.contentHash))).toEqual(new Set([identity.contentHash]));
+      expect(new Set(receipt.observed.map(item => item.projectionHash)).size).toBe(2);
+      expect(() => assertEvaluationExposureMatchesContract({contract, receipt})).not.toThrow();
+    });
+  });
+
+  it('discards note exposure queued by an injection that fails before attaching its prefix', async () => {
+    const load = jest.spyOn(skillNotesInjector, 'loadSkillNotes').mockReturnValue([{id: 'failed-note'}] as never);
+    const note = {category: 'skillNotes' as const, id: 'failed-note', contentHash: 'a'.repeat(64)};
+    const contract = createEvaluationRoleInjectionContract({role: 'baseline', mode: 'on',
+      selected: {patterns: [], skillNotes: [], cases: [], phaseHints: [], knowledgeDocs: []},
+      reservedTreatmentNamespace: [], expectedMaterializedRefs: [], expectedObservedRefs: [], forbiddenObservedRefs: []});
+    try {
+      await withEvaluationInjectionContext({contract}, async () => {
+        const {tools} = createTestServer({skillNotesBudget: {tryConsume: () => {
+          registerEvaluationInjection({...note, placement: 'skill:scrolling_analysis'});
+          throw new Error('fixture injection failure');
+        }} as never});
+        const result = await callTool(tools, 'invoke_skill', {skillId: 'scrolling_analysis', params: {process_name: 'com.example'}});
+        expect(JSON.stringify(result)).not.toContain('failed-note');
+        expect(sealEvaluationExposureReceipt()).toMatchObject({observed: [], pendingDiscarded: 1});
+      });
+    } finally { load.mockRestore(); }
+  });
+
+  it.each(['on', 'off'] as const)('accounts for both recall tools under evaluation mode %s', async mode => {
+    const entry = {entryId: 'project-test', scope: 'project', tags: ['scrolling'], insight: 'PROJECT_MEMORY_CANARY',
+      confidence: 0.7, status: 'provisional', createdAt: 1};
+    const project = jest.spyOn(ProjectMemory.prototype, 'recallProjectMemory').mockReturnValue([{entry, score: 0.7}] as never);
+    jest.mocked(matchPatterns).mockReturnValueOnce([{id: 'pattern-test', keyInsights: ['PATTERN_MEMORY_CANARY'],
+      score: 0.8, matchCount: 1, sceneType: 'scrolling'}] as never);
+    const contract = createEvaluationRoleInjectionContract({role: 'baseline', mode,
+      selected: {patterns: [], skillNotes: [], cases: [], phaseHints: [], knowledgeDocs: []},
+      reservedTreatmentNamespace: [], expectedMaterializedRefs: [], expectedObservedRefs: [], forbiddenObservedRefs: []});
+    try {
+      await withEvaluationInjectionContext({contract}, async () => {
+        const {tools} = createTestServer();
+        const patterns = await callTool(tools, 'recall_patterns', {sceneType: 'scrolling'});
+        const projects = await callTool(tools, 'recall_project_memory', {tags: ['scrolling']});
+        expect(patterns.positivePatterns).toHaveLength(mode === 'on' ? 1 : 0);
+        expect(projects.hits).toHaveLength(mode === 'on' ? 1 : 0);
+        const receipt = sealEvaluationExposureReceipt();
+        expect(receipt.observed).toHaveLength(mode === 'on' ? 2 : 0);
+        if (mode === 'on') expect(receipt.observed.map(item => item.id).sort()).toEqual(['pattern-test', 'project_memory:project-test']);
+      });
+    } finally { project.mockRestore(); }
+  });
+
   it('returns admitted experience to a private run as to a public one, without learned misdiagnosis', async () => {
     const knowledgeScope = {tenantId: 'tenant-a', workspaceId: 'workspace-a', userId: 'user-a'};
     const admitted = {id: 'pat-admitted', traceFeatures: ['arch:Standard'], sceneType: 'scrolling',
@@ -10670,8 +10743,8 @@ describe('durable SQL learning admission', () => {
     realFs.rmSync(logDir, {recursive: true, force: true});
   });
 
-  const grant = () => resolveDurableLearningPermission(
-    withDurableLearningPermission({runId: 'run-public-sql'}, NO_PRIVATE_CONTEXT))!;
+  const grant = (scoped = true) => resolveDurableLearningPermission(
+    withDurableLearningPermission({runId: 'run-public-sql', ...(scoped ? scope : {})}, NO_PRIVATE_CONTEXT))!;
   const pairsFile = () => path.join(logDir, 'sql_learning', scope.tenantId, scope.workspaceId, 'error_fix_pairs.json');
   const storedPairs = () => realFs.existsSync(pairsFile()) ? JSON.parse(realFs.readFileSync(pairsFile(), 'utf-8')) : [];
 
@@ -10709,7 +10782,7 @@ describe('durable SQL learning admission', () => {
 
     // A skill's own SQL error is kept for this turn's matching only. (Unscoped,
     // so the direct workspace skill registry is not consulted.)
-    const {tools, mockSkillExecutor} = createTestServer({durableLearning: grant()});
+    const {tools, mockSkillExecutor} = createTestServer({durableLearning: grant(false)});
     mockSkillExecutor.execute.mockResolvedValueOnce({skillId: 'scrolling_analysis', success: false,
       error: 'SQL error: no such table: missing', displayResults: [], diagnostics: [], executionTimeMs: 1} as never);
     await callTool(tools, 'invoke_skill', {skillId: 'scrolling_analysis', params: {process_name: 'com.example'}});

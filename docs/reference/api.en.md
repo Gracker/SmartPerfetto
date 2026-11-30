@@ -1383,3 +1383,11 @@ Failures return `{success: false, code, error}` with `code` one of
 `invalid_trace_id`, `invalid_request_body`, `trace_not_found` or
 `flamegraph_failed`. The former `POST /api/flamegraph/:traceId/summarize`, which
 sent client-supplied analysis to a model, is removed; nothing called it.
+
+
+Memory management mutations additionally require `self_evolution:curate`; promotion
+reviewers come from the authenticated identity. `GET /api/memory/patterns` lists
+admitted pattern identifiers; `POST /api/memory/patterns/:entryId/withdraw` withdraws
+a pattern and its recorded source lineage; `GET /api/memory/withdrawals` lists
+withdrawals in the current scope. See [Memory governance](../architecture/memory-governance.en.md)
+for invalidation and restoration contracts.
