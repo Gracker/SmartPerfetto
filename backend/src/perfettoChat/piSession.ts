@@ -2,12 +2,13 @@
 
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
-import type {Model, ModelsSimpleStreamOptions} from '@earendil-works/pi-ai';
+import type {Message, Model, ModelsSimpleStreamOptions} from '@earendil-works/pi-ai';
 import type {ResourceLoader, Skill, ToolDefinition} from '@earendil-works/pi-coding-agent';
 import type {ChatProfile} from './config';
 
 const importEsm = new Function('name', 'return import(name)') as <T>(name: string) => Promise<T>;
-export type ChatTool = ToolDefinition;
+export type ChatTool = ToolDefinition & {traceResult?: boolean};
+const MODEL_REQUEST_LIMIT = 12;
 export interface ChatExchange { user: string; answer: string }
 export interface PiTurn {
   profile: ChatProfile;
@@ -24,8 +25,9 @@ export interface PiTurn {
 export async function runPiTurn(turn: PiTurn): Promise<string> {
   const source = await readFile(path.join(__dirname, '../../strategies/perfetto-chat.template.md'), 'utf8')
     .catch(() => '');
-  const instructions = source.replace(/<!--[\s\S]*?-->/g, '').trim();
-  if (!instructions) throw new Error('PI_PROMPT_CONFIGURATION_ERROR');
+  const [instructions, answerInstructions] = source.split('<!-- answer-only -->')
+    .map(section => section.replace(/<!--[\s\S]*?-->/g, '').trim());
+  if (!instructions || !answerInstructions) throw new Error('PI_PROMPT_CONFIGURATION_ERROR');
   const [sdk, ai, completions] = await Promise.all([
     importEsm<typeof import('@earendil-works/pi-coding-agent')>('@earendil-works/pi-coding-agent'),
     importEsm<typeof import('@earendil-works/pi-ai')>('@earendil-works/pi-ai'),
@@ -53,27 +55,43 @@ export async function runPiTurn(turn: PiTurn): Promise<string> {
   });
   await modelRuntime.setRuntimeApiKey(model.provider, apiKey, {signal: turn.signal});
   let modelRequests = 0;
+  let answerOnly = false;
   let upstreamFailure: string | undefined;
-  modelRuntime.streamSimple = (_model, context, options) => completions.streamSimple(model, context, {
-    apiKey, signal: options?.signal, maxRetries: 0, cacheRetention: 'none',
-    fetch: async (input, init) => {
-      turn.signal.throwIfAborted();
-      if (modelRequests++ >= 12) throw new Error('MODEL_REQUEST_LIMIT');
-      const target = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-      if (target.origin !== endpoint.origin ||
-          target.pathname !== endpoint.pathname.replace(/\/$/, '') + '/chat/completions' ||
-          target.search || target.hash) throw new Error('MODEL_ENDPOINT_CHANGED');
-      if (typeof init?.body !== 'string' || Buffer.byteLength(init.body) > 384_000) {
-        throw new Error('MODEL_REQUEST_TOO_LARGE');
-      }
-      await turn.canDispatch();
-      turn.signal.throwIfAborted();
-      const response = await fetch(input, {...init, redirect: 'error', signal: turn.signal});
-      if (response.status === 429) upstreamFailure = 'MODEL_RATE_LIMITED';
-      if (response.status === 401 || response.status === 403) upstreamFailure = 'MODEL_AUTH_FAILED';
-      return limitResponse(response);
-    },
-  });
+  const guardedFetch: typeof fetch = async (input, init) => {
+    turn.signal.throwIfAborted();
+    if (modelRequests++ >= MODEL_REQUEST_LIMIT) {
+      upstreamFailure = 'MODEL_REQUEST_LIMIT';
+      throw new Error(upstreamFailure);
+    }
+    const target = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    if (target.origin !== endpoint.origin ||
+        target.pathname !== endpoint.pathname.replace(/\/$/, '') + '/chat/completions' ||
+        target.search || target.hash) throw new Error('MODEL_ENDPOINT_CHANGED');
+    if (typeof init?.body !== 'string' || Buffer.byteLength(init.body) > 384_000) {
+      throw new Error('MODEL_REQUEST_TOO_LARGE');
+    }
+    await turn.canDispatch();
+    turn.signal.throwIfAborted();
+    const response = await fetch(input, {...init, redirect: 'error', signal: turn.signal});
+    if (response.status === 429) upstreamFailure = 'MODEL_RATE_LIMITED';
+    if (response.status === 401 || response.status === 403) upstreamFailure = 'MODEL_AUTH_FAILED';
+    return limitResponse(response);
+  };
+  modelRuntime.streamSimple = (_model, context, options) => {
+    if (modelRequests === MODEL_REQUEST_LIMIT - 1 && turn.traceAttached) {
+      // Trusted Pi tool metadata is local to this turn. Model and bundle text cannot set it.
+      answerOnly = context.messages.some(message => message.role === 'toolResult' && !message.isError &&
+        message.details && typeof message.details === 'object' && 'observedTraceRows' in message.details &&
+        message.details.observedTraceRows === true);
+    }
+    // The final request uses the original question and native evidence, with no executable declarations.
+    const requestContext = answerOnly
+      ? {messages: answerMessages(context.messages, turn.tools, answerInstructions)} : context;
+    return completions.streamSimple(model, requestContext, {
+      apiKey, signal: options?.signal, maxRetries: 0, cacheRetention: 'none', fetch: guardedFetch,
+      ...(answerOnly ? {toolChoice: 'none'} : {}),
+    });
+  };
   const skill: Skill | undefined = turn.skill && {
     ...turn.skill, filePath: 'SKILL.md', baseDir: '.',
     sourceInfo: {path: 'SKILL.md', source: 'perfetto-chat', scope: 'temporary', origin: 'package'},
@@ -111,7 +129,18 @@ export async function runPiTurn(turn: PiTurn): Promise<string> {
   }
   const {session} = await sdk.createAgentSession({
     cwd, agentDir: cwd, model, modelRuntime, sessionManager, resourceLoader,
-    customTools: turn.tools, noTools: 'builtin',
+    customTools: turn.tools.map(tool => ({
+      ...tool,
+      execute(...args) {
+        turn.signal.throwIfAborted();
+        // Compatible endpoints may disregard tool_choice. Fence execution locally as well.
+        if (answerOnly) {
+          upstreamFailure = 'MODEL_REQUEST_LIMIT';
+          throw new Error(upstreamFailure);
+        }
+        return tool.execute(...args);
+      },
+    })), noTools: 'builtin',
     settingsManager: sdk.SettingsManager.inMemory({
       cacheWarming: 'off', compaction: {enabled: false}, retry: {enabled: false},
     }),
@@ -139,7 +168,13 @@ export async function runPiTurn(turn: PiTurn): Promise<string> {
       throw new Error('PI_TOOL_CONFIGURATION_ERROR');
     }
     turn.signal.throwIfAborted();
-    await session.prompt(turn.text, {expandPromptTemplates: false});
+    try {
+      await session.prompt(turn.text, {expandPromptTemplates: false});
+    } catch (error) {
+      turn.signal.throwIfAborted();
+      if (upstreamFailure) throw new Error(upstreamFailure);
+      throw error;
+    }
     turn.signal.throwIfAborted();
     if (!finalText?.trim()) throw new Error(upstreamFailure ?? 'MODEL_RESPONSE_FAILED');
     return finalText;
@@ -152,6 +187,39 @@ export async function runPiTurn(turn: PiTurn): Promise<string> {
       session.dispose();
     }
   }
+}
+
+function answerMessages(messages: Message[], tools: ChatTool[], instructions: string): Message[] {
+  const lastUser = messages.map(message => message.role).lastIndexOf('user');
+  const traceTools = new Set(tools.filter(tool => tool.traceResult).map(tool => tool.name));
+  const result: Message[] = [];
+  const paired = new Map<string, string>();
+  // Walk results before their issuing message, so each retained call stays paired
+  // with its actual reply even if a provider reuses an id in a later round.
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role === 'system') {
+      result.push({...message, toolsAdded: undefined, toolsRemoved: undefined});
+    } else if (i <= lastUser) {
+      result.push(message);
+    } else if (message.role === 'toolResult') {
+      const document = message.details && typeof message.details === 'object' &&
+        'skillDocument' in message.details && message.details.skillDocument === true;
+      if (traceTools.has(message.toolName) || document) {
+        paired.set(message.toolCallId, message.toolName);
+        result.push(message);
+      }
+    } else if (message.role === 'assistant') {
+      const calls = message.content.filter(part => part.type === 'toolCall' && paired.get(part.id) === part.name);
+      if (calls.length) result.push({...message, content: calls});
+      paired.clear();
+    }
+  }
+  result.reverse();
+  result.push({role: 'system', content: instructions, timestamp: Date.now()});
+  // Re-present the bounded original question and Viewer focus only in their user role.
+  if (lastUser >= 0) result.push(messages[lastUser]);
+  return result;
 }
 
 function limitResponse(response: Response): Response {

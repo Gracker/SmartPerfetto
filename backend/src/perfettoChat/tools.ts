@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {randomUUID} from 'node:crypto';
+import {EvidencePages, TOOL_RESULT_LIMIT, type ChatEvidence} from './evidencePages';
 import type {ChatTool} from './piSession';
 import {runStandardSkill, type RunnerMode} from './runner';
-import {describeSkillCatalog, isTraceTimestamp, readSkillResource, type Bundle, type SkillRuntime} from './skillBundle';
+import {describeSkillCatalog, discoverPerfetto, readSkillResource, type Bundle, type SkillRuntime} from './skillBundle';
 import type {TraceBounds} from './trace';
+import {observedTraceInterval} from './traceReference';
 
 export interface TraceReference {
   referenceId: string;
@@ -16,18 +18,14 @@ export interface TraceReference {
 }
 
 export interface ProbeResult { bounds: TraceBounds }
-interface Evidence {
-  queryId?: string;
-  status?: string;
-  rows?: Record<string, unknown>[];
-}
-
-function content(result: unknown) {
+function content(result: unknown, hasTraceRows = false, skillDocument = false) {
   const text = JSON.stringify(result);
   return {
-    content: [{type: 'text' as const, text: text.length <= 20_000 ? text :
-      JSON.stringify({truncated: true, excerpt: text.slice(0, 18_000)})}],
-    details: {},
+    content: [{type: 'text' as const, text: text.length <= TOOL_RESULT_LIMIT ? text :
+      JSON.stringify({error: 'TOOL_RESULT_TOO_LARGE'})}],
+    details: text.length <= TOOL_RESULT_LIMIT ? {
+      ...(hasTraceRows ? {observedTraceRows: true} : {}), ...(skillDocument ? {skillDocument: true} : {}),
+    } : {},
   };
 }
 
@@ -36,46 +34,61 @@ interface ToolOptions {
   getTrace?(): Promise<{id: string; file: string; runtime: SkillRuntime; probe: ProbeResult}>;
   signal: AbortSignal;
   authorize(): Promise<void>;
+  onBudgetExceeded(): void;
   onTool(name: string): void;
   onReference(reference: TraceReference): void;
 }
 
-export function makeChatTools({bundle, getTrace, signal, authorize, onTool, onReference}: ToolOptions): ChatTool[] {
+export function makeChatTools({bundle, getTrace, signal, authorize, onBudgetExceeded, onTool, onReference}: ToolOptions): ChatTool[] {
   if (!bundle) return [];
   type Params = Record<string, unknown>;
   let toolCalls = 0;
   let references = 0;
   function tool(name: string, description: string, properties: object, required: string[],
     run: (params: Params, id: string) => Promise<unknown>,
+    nativeEvidence = false,
   ): ChatTool {
     return {
-      name, label: name, description,
+      name, label: name, description, traceResult: nativeEvidence,
       parameters: {type: 'object', properties, required, additionalProperties: false} as ChatTool['parameters'],
       async execute(id, params: Params) {
         try {
           await authorize();
           signal.throwIfAborted();
-          if (++toolCalls > 24) throw new Error('TOOL_BUDGET_EXCEEDED');
+          if (++toolCalls > 24) {
+            onBudgetExceeded();
+            throw new Error('TOOL_BUDGET_EXCEEDED');
+          }
           onTool(name);
           const result = await run(params, id);
           await authorize();
           signal.throwIfAborted();
-          return content(result);
+          return content(result, nativeEvidence && hasObservedRows(result),
+            name === 'read_perfetto_resource' && params.path !== 'catalog');
         } catch (error) {
           signal.throwIfAborted();
           const code = error instanceof Error ? error.message : '';
           return content({
             error: /^([A-Z]+_)+[A-Z]+$/.test(code) ? code : 'TOOL_UNAVAILABLE',
             ...(['UNKNOWN_SKILL_OR_QUERY', 'INVALID_SKILL_PARAMETER'].includes(code) ? {
-              hint: 'Use read_perfetto_resource with path catalog, an optional prefix, and then skillId to list exact query IDs and declared parameters.',
+              hint: 'Call discover_perfetto with {"search":""} to browse or use one English topic as search. Copy an exact returned id and bind its declared parameters.',
+            } : ['RESOURCE_UNAVAILABLE', 'INVALID_RESOURCE_REQUEST'].includes(code) ? {
+              hint: 'Read an exact file with read_perfetto_resource({"path":"SKILL.md"}). For query or Skill lookup call discover_perfetto({"search":""}) or search with one English topic.',
             } : {}),
           });
         }
       },
     };
   }
-  const tools = [tool('read_perfetto_resource',
-    'Read bundle resources by relative path. Use path catalog with a prefix to list Skill IDs, or a skillId to list exact queries and inputs. Use nextOffset to continue.',
+  const tools = [tool('discover_perfetto',
+    'Find executable Perfetto Skills and standalone queries by topic, exact id, or step title. Use one short English topic or Chinese title keyword. Empty search browses. Copy a returned queries[].id to query_trace; parameters lists every binding, nullableParameters accepts null. For a workflow use skills[].id with run_perfetto_skill.',
+    {search: {type: 'string'}, offset: {type: 'integer', minimum: 0}}, ['search'],
+    async ({search, offset = 0}) => {
+      if (typeof search !== 'string' || search.length > 100 || !validOffset(offset)) throw new Error('INVALID_RESOURCE_REQUEST');
+      return discoverPerfetto(bundle, search, offset);
+    }),
+  tool('read_perfetto_resource',
+    'Read SKILL.md or an exact relative bundle file path from the Skill documentation. To find executable queries by topic use discover_perfetto. Supply nextOffset to continue a long resource.',
     {path: {type: 'string'}, offset: {type: 'integer', minimum: 0},
       skillId: {type: 'string'}, prefix: {type: 'string'}}, ['path'],
     async ({path, offset = 0, skillId, prefix = ''}) => {
@@ -90,8 +103,18 @@ export function makeChatTools({bundle, getTrace, signal, authorize, onTool, onRe
   )];
   const attachedTrace = getTrace;
   if (!attachedTrace) return tools;
+  const pages = new EvidencePages();
+  tools.push(tool('read_perfetto_result',
+    'Read retained native rows from a truncated result of this turn without re-running SQL. Use resultId and evidenceIndex from the summary and pass nextRowOffset/nextColumnOffset as rowOffset/columnOffset to continue.',
+    {resultId: {type: 'string'}, evidenceIndex: {type: 'integer', minimum: 0},
+      rowOffset: {type: 'integer', minimum: 0}, columnOffset: {type: 'integer', minimum: 0}},
+    ['resultId', 'evidenceIndex'], async ({resultId, evidenceIndex, rowOffset = 0, columnOffset = 0}) => {
+      if (typeof resultId !== 'string' || !validOffset(evidenceIndex) ||
+          !validOffset(rowOffset) || !validOffset(columnOffset)) throw new Error('INVALID_RESULT_OFFSET');
+      return pages.read(resultId, evidenceIndex, rowOffset, columnOffset);
+    }, true));
   tools.push(tool('probe_trace', 'Read trace bounds and recorded Perfetto capabilities.', {}, [],
-    async () => (await attachedTrace()).probe));
+    async () => (await attachedTrace()).probe, true));
   // Pi may request several tools in one assistant message. Keep native work
   // serial for this turn even when its tool executor starts calls concurrently.
   let nativeQueue = Promise.resolve();
@@ -120,28 +143,24 @@ export function makeChatTools({bundle, getTrace, signal, authorize, onTool, onRe
         await authorize();
         const trace = await attachedTrace();
         const result = await runStandardSkill(trace.runtime, trace.file, mode, id,
-          parameters as Record<string, unknown>, signal);
+          parameters as Record<string, unknown>, signal) as ChatEvidence | {evidence: ChatEvidence[]};
         await authorize();
         signal.throwIfAborted();
-        const evidence = mode === 'query' ? [result as Evidence] :
-          (result as {evidence?: Evidence[]}).evidence ?? [];
+        const evidence = 'evidence' in result ? result.evidence : [result];
         for (const item of evidence) {
           if (!item.queryId || !item.rows || item.status !== 'observed') continue;
-          for (const row of item.rows.slice(0, 3)) {
-            if (typeof row.ts !== 'string' || !isTraceTimestamp(row.ts) ||
-                typeof row.dur !== 'string' || !isTraceTimestamp(row.dur)) continue;
-            const start = BigInt(row.ts);
-            const end = start + BigInt(row.dur);
-            if (end <= start || start < BigInt(trace.probe.bounds.start_ns) ||
-                end > BigInt(trace.probe.bounds.end_ns)) continue;
+          for (const [rowIndex, row] of item.rows.slice(0, 3).entries()) {
+            const interval = observedTraceInterval(row, trace.probe.bounds);
+            if (!interval) continue;
             if (references >= 24) break;
             references++;
+            (item.timelineIntervals ??= []).push({rowIndex, ...interval});
             onReference({referenceId: randomUUID(), toolCallId, traceId: trace.id,
-              label: item.queryId, startNs: row.ts, endNs: end.toString()});
+              label: item.queryId, startNs: interval.startNs, endNs: interval.endNs});
           }
         }
-        return result;
-      }),
+        return pages.project(result);
+      }), true,
     ));
   };
   addExecutionTool('query', 'query_trace',
@@ -149,4 +168,14 @@ export function makeChatTools({bundle, getTrace, signal, authorize, onTool, onRe
   addExecutionTool('skill', 'run_perfetto_skill',
     'Run a complete exported standard Perfetto Skill by Skill ID. Use declared inputs. Pass absolute ns timestamps as decimal strings.');
   return tools;
+}
+
+function validOffset(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function hasObservedRows(result: unknown): boolean {
+  if (!result || typeof result !== 'object') return false;
+  const items = 'evidence' in result && Array.isArray(result.evidence) ? result.evidence : [result];
+  return items.some(item => item.status === 'observed' && Array.isArray(item.rows) && item.rows.length > 0);
 }

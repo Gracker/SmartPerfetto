@@ -176,6 +176,7 @@ export async function executeChatTurn(
       profile, history: session.history, skill: bundle, traceAttached: !!session.asset, text: userMessage, signal,
       canDispatch: authorize,
       tools: makeChatTools({bundle, getTrace, signal, authorize,
+        onBudgetExceeded: () => turn.controller.abort('TOOL_BUDGET_EXCEEDED'),
         onTool: tool => emit({type: 'tool_status', tool}),
         onReference: reference => emit({type: 'trace_reference', ...reference}),
       }),
@@ -200,7 +201,8 @@ export async function executeChatTurn(
     const reason = signal.aborted ? signal.reason : error instanceof Error ? error.message : undefined;
     const publicErrors = ['TRACE_UNAVAILABLE', 'TRACE_BOUNDS_UNAVAILABLE', 'INVALID_SELECTION',
       'SESSION_CONFIGURATION_CHANGED', 'SKILL_RUNTIME_UNAVAILABLE', 'SKILL_EXECUTION_FAILED',
-      'TURN_TIMED_OUT', 'CAPACITY_EXCEEDED', 'MODEL_RESPONSE_TOO_LARGE', 'MODEL_RATE_LIMITED', 'MODEL_AUTH_FAILED'];
+      'TURN_TIMED_OUT', 'CAPACITY_EXCEEDED', 'MODEL_RESPONSE_TOO_LARGE', 'MODEL_RATE_LIMITED', 'MODEL_AUTH_FAILED',
+      'MODEL_REQUEST_LIMIT', 'TOOL_BUDGET_EXCEEDED'];
     terminal = reason === 'CANCELLED' ? {type: 'turn_cancelled'}
       : {type: 'turn_failed', code: typeof reason === 'string' && publicErrors.includes(reason)
         ? reason : 'MODEL_RESPONSE_FAILED'};

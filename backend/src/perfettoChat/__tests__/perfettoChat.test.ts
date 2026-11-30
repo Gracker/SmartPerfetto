@@ -5,12 +5,17 @@ import {mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} from 'node:fs/
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {describe, expect, it} from '@jest/globals';
+import {describe, expect, it, jest} from '@jest/globals';
+import * as chatConfig from '../config';
+import * as piSession from '../piSession';
 import {beginChatTurn, closeChatSession, executeChatTurn, findChatSession, openChatSession, stopChatTurn} from '../sessions';
-import {describeSkillCatalog, parameterArgs, readSkillResource, type Bundle} from '../skillBundle';
-import {runStandardSkill} from '../runner';
+import {describeSkillCatalog, discoverPerfetto, parameterArgs, readSkillResource, type Bundle} from '../skillBundle';
+import {EvidencePages, TOOL_RESULT_LIMIT} from '../evidencePages';
+import * as runner from '../runner';
+import {makeChatTools, type TraceReference} from '../tools';
 import {chatProfileRevision} from '../config';
 import {parseSelection, prepareTraceInput, resolveChatTrace, selectionWithinBounds} from '../trace';
+import {observedTraceInterval} from '../traceReference';
 import {buildTraceOwnerMetadata, writeTraceMetadata} from '../../services/traceMetadataStore';
 import type {RequestContext} from '../../middleware/auth';
 
@@ -38,6 +43,27 @@ describe('Perfetto chat contracts', () => {
     const events: string[] = [];
     await executeChatTurn(context, session, turn, profile, 'question', undefined, event => events.push(event.type));
     expect(events).toEqual(['turn_started', 'turn_cancelled']);
+  });
+
+  it.each([
+    ['MODEL_REQUEST_LIMIT', 'MODEL_REQUEST_LIMIT'],
+    ['TOOL_BUDGET_EXCEEDED', 'TOOL_BUDGET_EXCEEDED'],
+    ['private upstream detail', 'MODEL_RESPONSE_FAILED'],
+  ])('projects %s into the public turn terminal', async (reason, publicCode) => {
+    const id = await openChatSession(context, profile);
+    const session = findChatSession(context, id)!;
+    const configured = jest.spyOn(chatConfig, 'loadChatProfile').mockReturnValue(profile);
+    const model = jest.spyOn(piSession, 'runPiTurn').mockRejectedValue(new Error(reason));
+    try {
+      const turn = beginChatTurn(session, 'limited', 'question', undefined);
+      const events: object[] = [];
+      await executeChatTurn(context, session, turn, profile, 'question', undefined, event => events.push(event));
+      expect(events).toEqual([{type: 'turn_started'}, {type: 'turn_failed', code: publicCode}]);
+    } finally {
+      model.mockRestore();
+      configured.mockRestore();
+      closeChatSession(session);
+    }
   });
 
   it('revises the opaque model profile across configuration changes', () => {
@@ -95,18 +121,26 @@ describe('Perfetto chat contracts', () => {
     const files = new Map<string, Buffer>();
     files.set('SKILL.md', Buffer.from('fixture skill'));
     files.set(root + 'skill-index.json', Buffer.from(JSON.stringify({skills: {startup: 'skills/startup.json'}})));
-    files.set(root + 'skills/startup.json', Buffer.from(JSON.stringify({inputs: [
+    files.set(root + 'skills/startup.json', Buffer.from(JSON.stringify({runtime_status: 'executable', workflow: 'launch',
+      steps: [{query_id: 'startup/overview', name: '启动统计'}], inputs: [
       {name: 'start_ts', type: 'timestamp', required: true},
       {name: 'package', type: 'string', required: false},
     ]})));
     files.set(root + 'queries/startup.json', Buffer.from(JSON.stringify({queries: [
       {id: 'startup/overview', template: {parameters: ['start_ts', 'package']}},
+      {id: 'startup/dependent', template: {result_dependencies: ['overview']}},
     ]})));
     const bundle: Bundle = {name: 'fixture', description: 'fixture', files};
     expect(describeSkillCatalog(bundle, undefined, 'start')).toEqual({skills: ['startup']});
-    expect(describeSkillCatalog(bundle, 'startup')).toMatchObject({
-      queries: [{id: 'startup/overview', parameters: ['start_ts', 'package'], nullableParameters: ['package']}],
-    });
+    expect(describeSkillCatalog(bundle, 'startup')).toMatchObject({queries: [
+      {id: 'startup/overview', standalone: true, parameters: ['start_ts', 'package'], nullableParameters: ['package']},
+      {id: 'startup/dependent', standalone: false},
+    ]});
+    expect(discoverPerfetto(bundle, '启动', 0)).toMatchObject({queries: [
+      {id: 'startup/overview', parameters: ['start_ts', 'package'], nullableParameters: ['package']},
+    ]});
+    expect(discoverPerfetto(bundle, 'Launch', 0)).toMatchObject({skills: [{id: 'startup', requiredInputs: ['start_ts']}],
+      queries: [{id: 'startup/overview'}]});
     expect(parameterArgs(bundle, 'query', 'startup/overview', {start_ts: '9007199254740993', package: null}))
       .toEqual(['--param', 'start_ts=9007199254740993', '--param', 'package=null']);
     expect(parameterArgs(bundle, 'skill', 'startup', {start_ts: '9007199254740993'}))
@@ -119,6 +153,89 @@ describe('Perfetto chat contracts', () => {
       .toThrow('INVALID_SKILL_PARAMETER');
     expect(() => readSkillResource(bundle, '../SKILL.md', 0)).toThrow('RESOURCE_UNAVAILABLE');
     expect(() => readSkillResource(bundle, '/SKILL.md', 0)).toThrow('RESOURCE_UNAVAILABLE');
+  });
+
+  it('preserves bounded, pageable native evidence and keeps each handle confined to its turn', () => {
+    const pages = new EvidencePages();
+    const wideRow = Object.fromEntries(Array.from({length: 40}, (_, i) => [`field_${i}`, 'x'.repeat(1000)]));
+    const narrowRow = {value: 7};
+    const result = {skillId: 'workflow', status: 'completed', truncated: true, evidence: [
+      {queryId: 'workflow/dependent', status: 'observed', rows: [wideRow, narrowRow], rowCount: 5, truncated: true},
+      {queryId: 'workflow/next', status: 'observed', rows: [narrowRow], rowCount: 1},
+    ]};
+    const summary = pages.project(result);
+    if (!('resultId' in summary)) throw new Error('expected retained projection');
+    expect(JSON.stringify(summary).length).toBeLessThanOrEqual(TOOL_RESULT_LIMIT);
+    expect(summary).toMatchObject({skillId: 'workflow', truncated: true, evidence: [
+      {queryId: 'workflow/dependent', rowCount: 5, retainedRows: 2, sourceTruncated: true, rows: []},
+      {queryId: 'workflow/next', rows: [narrowRow]},
+    ]});
+    const recovered: Record<string, unknown>[] = [];
+    let rowOffset = 0;
+    let columnOffset = 0;
+    do {
+      const page = pages.read(summary.resultId, 0, rowOffset, columnOffset);
+      expect(JSON.stringify(page).length).toBeLessThanOrEqual(TOOL_RESULT_LIMIT);
+      page.rows.forEach((row, i) => { recovered[rowOffset + i] = {...recovered[rowOffset + i], ...row}; });
+      if (page.nextRowOffset === undefined) break;
+      expect(page.nextRowOffset > rowOffset || page.nextColumnOffset! > columnOffset).toBe(true);
+      rowOffset = page.nextRowOffset;
+      columnOffset = page.nextColumnOffset!;
+    } while (true);
+    expect(recovered).toEqual([wideRow, narrowRow]);
+    expect(() => new EvidencePages().read(summary.resultId, 0, 0, 0)).toThrow('RESULT_UNAVAILABLE');
+    expect(() => pages.read(summary.resultId, 0, 0, 99)).toThrow('INVALID_RESULT_OFFSET');
+  });
+
+  it('gives the model the same validated native intervals as the Viewer, including in paged Skills', async () => {
+    const interval = {startNs: '40919843208025', endNs: '40920145047462'};
+    const queryId = 'example/startup';
+    const row = {ts: interval.startNs, dur: '301839437'};
+    const invalid = [{...row, end_ts: '100'}, {...row, ts: '0'}];
+    const bundle: Bundle = {name: 'fixture', description: 'fixture', files: new Map()};
+    const references: TraceReference[] = [];
+    const native = jest.spyOn(runner, 'runStandardSkill');
+    const signal = new AbortController().signal;
+    const tools = makeChatTools({
+      bundle, signal, authorize: async () => {}, onBudgetExceeded: () => {}, onTool: () => {},
+      onReference: reference => references.push(reference),
+      getTrace: async () => ({
+        id: 'private-trace-id', file: '/private/trace', probe: {bounds: {start_ns: '40918196364721', end_ns: interval.endNs}},
+        runtime: {bundle, root: '', python: '', processor: '', processorDigest: ''},
+      }),
+    });
+    async function invoke(name: string, args: object) {
+      const tool = tools.find(item => item.name === name)!;
+      const response = await tool.execute('private-call-id', args, signal, undefined, {} as Parameters<typeof tool.execute>[4]);
+      const part = response.content[0];
+      if (part.type !== 'text') throw new Error('expected tool text');
+      expect(part.text).not.toMatch(/private-trace-id|private-call-id|\/private\/trace/);
+      expect(part.text.length).toBeLessThanOrEqual(TOOL_RESULT_LIMIT);
+      return JSON.parse(part.text);
+    }
+    const observed = {queryId, status: 'observed', rows: [row, ...invalid], rowCount: 3};
+    try {
+      native.mockResolvedValueOnce(observed);
+      const query = await invoke('query_trace', {id: queryId});
+      expect(query.timelineIntervals).toEqual([{rowIndex: 0, ...interval,
+        startSecondsFromTraceStart: '1.646843304', endSecondsFromTraceStart: '1.948682741'}]);
+      expect(references).toEqual([{referenceId: expect.any(String), traceId: 'private-trace-id',
+        toolCallId: 'private-call-id', label: queryId, ...interval}]);
+
+      const large = Array.from({length: 28}, () => ({text: 'x'.repeat(1000)}));
+      native.mockResolvedValueOnce({skillId: 'example', status: 'completed', evidence: [
+        {queryId: 'example/empty', status: 'empty', rows: []},
+        {queryId, status: 'observed', rows: [row, ...invalid, ...large], rowCount: 31},
+      ]});
+      const skill = await invoke('run_perfetto_skill', {id: 'example'});
+      expect(skill.evidence[1]).toMatchObject({queryId, timelineIntervals: query.timelineIntervals});
+      const page = await invoke('read_perfetto_result', {resultId: skill.resultId, evidenceIndex: 1});
+      expect(page).toMatchObject({queryId, timelineIntervals: query.timelineIntervals});
+      expect(references).toHaveLength(2);
+      expect(references[1]).toMatchObject({label: queryId, ...interval});
+    } finally {
+      native.mockRestore();
+    }
   });
 
   it('drives the real Pi SDK through fetch and fences each outbound request', async () => {
@@ -161,7 +278,7 @@ source = "import os, subprocess, sys; child = subprocess.Popen([sys.executable, 
 subprocess.Popen([sys.executable, '-c', source, ${JSON.stringify(marks)}], start_new_session=True)
 time.sleep(60)
 `);
-    const stopping = runStandardSkill({
+    const stopping = runner.runStandardSkill({
       root: dir, python: python!, processor: '/unused', processorDigest: '',
       bundle: {name: 'fixture', description: '', files: new Map()},
     }, input, 'probe', '', {}, abort.signal);
@@ -198,3 +315,48 @@ time.sleep(60)
     await rm(dir, {recursive: true, force: true});
   }
 }, 10_000);
+
+describe('observed trace references', () => {
+  const start = '40919843208025';
+  const end = '40920145047462';
+  const duration = '301839437';
+  const bounds = {start_ns: start, end_ns: end};
+
+  it('locates the same native event from standalone-query and complete-Skill rows', () => {
+    for (const row of [
+      {ts: start, dur: duration},
+      {ts: start, dur_ns: duration},
+      {start_ts: start, end_ts: end},
+      {start_ts: start, end_ts: end, dur_ns: duration},
+      {ts: start, dur: duration, start_ts: start, end_ts: end, dur_ns: duration},
+    ]) {
+      expect(observedTraceInterval(row, bounds)).toEqual({startNs: start, endNs: end,
+        startSecondsFromTraceStart: '0.000000000', endSecondsFromTraceStart: '0.301839437'});
+    }
+  });
+
+  it('rejects conflicting endpoints, units, non-positive durations and out-of-trace rows', () => {
+    for (const row of [
+      {ts: start, dur: duration, start_ts: '40919843208026', end_ts: end},
+      {start_ts: start, end_ts: end, dur_ns: '1'},
+      {ts: start, dur: duration, dur_ns: '1'},
+      {ts: start, dur_ms: 301.8},
+      {start_ts: Number(start), end_ts: end},
+      {start_ts: start, end_ts: 'invalid'},
+      {ts: start, dur: '-1'}, {ts: start, dur: '0'},
+      {start_ts: '40919843208024', end_ts: end},
+      {start_ts: start, end_ts: '40920145047463'},
+    ]) {
+      expect(observedTraceInterval(row, bounds)).toBeUndefined();
+    }
+  });
+
+  it('adds nanoseconds above JS safe integer precision and rejects signed int64 overflow', () => {
+    const max = '9223372036854775807';
+    const wideBounds = {start_ns: '-9223372036854775808', end_ns: max};
+    expect(observedTraceInterval({ts: '9223372036854775806', dur: '1'}, wideBounds))
+      .toEqual({startNs: '9223372036854775806', endNs: max,
+        startSecondsFromTraceStart: '18446744073.709551614', endSecondsFromTraceStart: '18446744073.709551615'});
+    expect(observedTraceInterval({ts: max, dur_ns: '1'}, wideBounds)).toBeUndefined();
+  });
+});

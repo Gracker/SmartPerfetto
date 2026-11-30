@@ -906,8 +906,10 @@ configuration, conversations, and session limits.
 Select Perfetto Chat in the sidebar. With a trace open, it returns to the Viewer and opens
 the side panel, where you can attach the trace and choose a focus for the next question.
 Without a trace, it opens the standalone chat page. The confirmation displays the model service address. The trace file stays on the machine. Query results and selection context
-may be sent to that service. Conversations live in process memory. Start a new chat after
-reloading the page or restarting the backend.
+may be sent to that service. Confirming starts a new conversation bound to this trace.
+Earlier messages remain visible in the panel. The new conversation receives only questions
+asked after attachment. Timeline links take you to intervals observed by a native query or Skill.
+Conversations live in process memory. Start a new chat after reloading the page or restarting the backend.
 
 ## Runtime and Provider Boundary
 

@@ -136,29 +136,31 @@ export function readSkillResource(bundle: Bundle, name: string, offset: number):
   const buffer = readable ? bundle.files.get(name) : undefined;
   if (!buffer) throw new Error('RESOURCE_UNAVAILABLE');
   const text = buffer.toString('utf8');
+  let page = text.slice(offset, offset + RESOURCE_LIMIT);
+  while (JSON.stringify(page).length > RESOURCE_LIMIT + 2) page = page.slice(0, Math.ceil(page.length / 2));
   return {
-    path: name, text: text.slice(offset, offset + RESOURCE_LIMIT),
-    nextOffset: offset + RESOURCE_LIMIT < text.length ? offset + RESOURCE_LIMIT : undefined,
+    path: name, text: page, nextOffset: offset + page.length < text.length ? offset + page.length : undefined,
   };
 }
 
+function readManifest<T>(bundle: Bundle, name: string): T | undefined {
+  const contents = bundle.files.get(RUNTIME + name);
+  return contents && JSON.parse(contents.toString('utf8')) as T;
+}
+
 export function describeSkillCatalog(bundle: Bundle, skillId?: string, prefix = '', offset = 0): object {
-  const findJson = <T>(name: string): T | undefined => {
-    const contents = bundle.files.get(RUNTIME + name);
-    return contents && JSON.parse(contents.toString('utf8')) as T;
-  };
-  const skills = findJson<{skills: Record<string, string>}>('skill-index.json')?.skills ?? {};
+  const skills = readManifest<{skills: Record<string, string>}>(bundle, 'skill-index.json')?.skills ?? {};
   if (skillId) {
     if (!/^[\w-]+$/.test(skillId) || !Object.prototype.hasOwnProperty.call(skills, skillId)) {
       throw new Error('UNKNOWN_SKILL_OR_QUERY');
     }
-    const manifest = findJson<SkillManifest>(skills[skillId]);
-    const shard = findJson<{queries: QueryManifest[]}>(`queries/${skillId}.json`);
+    const manifest = readManifest<SkillManifest>(bundle, skills[skillId]);
+    const shard = readManifest<{queries: QueryManifest[]}>(bundle, `queries/${skillId}.json`);
     const queries = shard?.queries ?? [];
     return {
       skillId, manifest: RUNTIME + skills[skillId], inputs: manifest?.inputs ?? [],
       queries: queries.slice(offset, offset + 30).map(query => ({
-        id: query.id, parameters: query.template?.parameters ?? [],
+        id: query.id, standalone: isStandaloneQuery(query), parameters: query.template?.parameters ?? [],
         nullableParameters: query.template?.parameters?.filter(name =>
           allowsNullQueryParameter(manifest?.inputs?.find(input => input.name === name))) ?? [],
       })),
@@ -173,8 +175,80 @@ export function describeSkillCatalog(bundle: Bundle, skillId?: string, prefix = 
 }
 
 interface DeclaredInput { name: string; type: string; required?: boolean; default?: unknown }
-interface SkillManifest { inputs?: DeclaredInput[] }
-interface QueryManifest { id: string; template?: {parameters?: string[]} }
+interface SkillManifest {
+  inputs?: DeclaredInput[];
+  workflow?: string;
+  runtime_status?: string;
+  steps?: {query_id?: string; name?: string}[];
+}
+interface QueryManifest {
+  id: string;
+  template?: {parameters?: string[]; result_dependencies?: string[]; runtime_bindings?: unknown[]};
+  sql_dependencies?: {setup_queries?: string[]; creates?: string[]; drops?: string[]};
+  validation?: {default_execution?: string};
+}
+
+function isStandaloneQuery(query: QueryManifest): boolean {
+  const deps = query.sql_dependencies;
+  return !query.template?.result_dependencies?.length && !query.template?.runtime_bindings?.length &&
+    !deps?.setup_queries?.length && !deps?.creates?.length && !deps?.drops?.length;
+}
+
+interface CatalogEntry {id: string; title?: string; workflow?: string}
+interface CatalogQuery extends CatalogEntry {
+  parameters: string[];
+  nullableParameters: string[];
+}
+interface SearchCatalog {
+  queries: CatalogQuery[];
+  skills: (CatalogEntry & {requiredInputs: string[]; optionalInputs: string[]})[];
+}
+const searchCatalogs = new WeakMap<Bundle, SearchCatalog>();
+
+export function discoverPerfetto(bundle: Bundle, search: string, offset: number) {
+  let catalog = searchCatalogs.get(bundle);
+  if (!catalog) {
+    catalog = {queries: [], skills: []};
+    const index = readManifest<{skills: Record<string, string>}>(bundle, 'skill-index.json');
+    const standalone: {entry: CatalogQuery; verified: boolean}[] = [];
+    for (const [skillId, file] of Object.entries(index?.skills ?? {})) {
+      const manifest = readManifest<SkillManifest>(bundle, file);
+      if (!manifest || manifest.runtime_status !== 'executable') continue;
+      const inputs = manifest.inputs ?? [];
+      const required = inputs.filter(input => input.required && input.default === undefined);
+      catalog.skills.push({id: skillId, workflow: manifest.workflow, requiredInputs: required.map(input => input.name),
+        optionalInputs: inputs.filter(input => !required.includes(input)).map(input => input.name)});
+      const shard = readManifest<{queries: QueryManifest[]}>(bundle, `queries/${skillId}.json`);
+      for (const query of shard?.queries ?? []) {
+        if (!isStandaloneQuery(query)) continue;
+        const parameters = query.template?.parameters ?? [];
+        const title = manifest.steps?.find(step => step.query_id === query.id)?.name;
+        const nullableParameters = parameters.filter(name => allowsNullQueryParameter(inputs.find(input => input.name === name)));
+        standalone.push({entry: {id: query.id, title, workflow: manifest.workflow, parameters, nullableParameters},
+          verified: query.validation?.default_execution === 'verified'});
+      }
+    }
+    // Show independently verified, directly callable queries first for a broad topic.
+    standalone.sort((a, b) => Number(b.verified) - Number(a.verified) ||
+      a.entry.parameters.length - b.entry.parameters.length || a.entry.id.localeCompare(b.entry.id));
+    catalog.queries = standalone.map(item => item.entry);
+    searchCatalogs.set(bundle, catalog);
+  }
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = <T extends CatalogEntry>(entries: T[]) => entries.filter(entry => {
+    const source = [entry.id, entry.title, entry.workflow].join(' ').toLowerCase();
+    return terms.every(term => source.includes(term));
+  });
+  const queries = matches(catalog.queries);
+  const skills = matches(catalog.skills);
+  const size = 12;
+  return {
+    queries: queries.slice(offset, offset + size),
+    skills: skills.slice(offset, offset + size),
+    ...(!queries.length && !skills.length ? {hint: 'Search with one short English topic or an empty string to browse.'} : {}),
+    nextOffset: offset + size < Math.max(queries.length, skills.length) ? offset + size : undefined,
+  };
+}
 
 function allowsNullQueryParameter(input?: DeclaredInput): boolean {
   return input?.required === false && input.default === undefined;
@@ -184,13 +258,9 @@ export function parameterArgs(bundle: Bundle, mode: 'query' | 'skill', id: strin
   const idPattern = mode === 'query' ? /^[\w-]+\/[\w.-]+$/ : /^[\w-]+$/;
   if (!idPattern.test(id)) throw new Error('UNKNOWN_SKILL_OR_QUERY');
   const skill = id.split('/')[0];
-  const load = <T>(file: string): T | undefined => {
-    const bytes = bundle.files.get(RUNTIME + file);
-    return bytes && JSON.parse(bytes.toString('utf8')) as T;
-  };
-  const manifest = load<SkillManifest>(`skills/${skill}.json`);
+  const manifest = readManifest<SkillManifest>(bundle, `skills/${skill}.json`);
   const query = mode === 'query'
-    ? load<{queries: QueryManifest[]}>(`queries/${skill}.json`)?.queries.find(entry => entry.id === id)
+    ? readManifest<{queries: QueryManifest[]}>(bundle, `queries/${skill}.json`)?.queries.find(entry => entry.id === id)
     : undefined;
   if (!manifest || (mode === 'query' && !query)) throw new Error('UNKNOWN_SKILL_OR_QUERY');
   const declared = new Map((manifest.inputs ?? []).map(item => [item.name, item]));
