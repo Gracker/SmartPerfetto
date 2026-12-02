@@ -72,7 +72,11 @@ export async function runPiTurn(turn: PiTurn): Promise<string> {
     }
     await turn.canDispatch();
     turn.signal.throwIfAborted();
-    const response = await fetch(input, {...init, redirect: 'error', signal: turn.signal});
+    const response = await fetch(input, {...init, redirect: 'error', signal: turn.signal}).catch(() => {
+      turn.signal.throwIfAborted();
+      upstreamFailure = 'MODEL_CONNECTION_FAILED';
+      throw new Error(upstreamFailure);
+    });
     if (response.status === 429) upstreamFailure = 'MODEL_RATE_LIMITED';
     if (response.status === 401 || response.status === 403) upstreamFailure = 'MODEL_AUTH_FAILED';
     return limitResponse(response);

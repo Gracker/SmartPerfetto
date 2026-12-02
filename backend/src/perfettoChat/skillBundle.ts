@@ -183,14 +183,22 @@ interface SkillManifest {
 }
 interface QueryManifest {
   id: string;
-  template?: {parameters?: string[]; result_dependencies?: string[]; runtime_bindings?: unknown[]};
+  template?: {
+    parameters?: string[];
+    result_dependencies?: string[];
+    result_references?: string[];
+    runtime_bindings?: unknown[];
+  };
   sql_dependencies?: {setup_queries?: string[]; creates?: string[]; drops?: string[]};
   validation?: {default_execution?: string};
 }
 
 function isStandaloneQuery(query: QueryManifest): boolean {
   const deps = query.sql_dependencies;
-  return !query.template?.result_dependencies?.length && !query.template?.runtime_bindings?.length &&
+  const template = query.template;
+  // A fallback can make prior results optional for SQL execution while still changing its meaning.
+  return !template?.result_references?.length && !template?.result_dependencies?.length &&
+    !template?.runtime_bindings?.length &&
     !deps?.setup_queries?.length && !deps?.creates?.length && !deps?.drops?.length;
 }
 
@@ -263,6 +271,7 @@ export function parameterArgs(bundle: Bundle, mode: 'query' | 'skill', id: strin
     ? readManifest<{queries: QueryManifest[]}>(bundle, `queries/${skill}.json`)?.queries.find(entry => entry.id === id)
     : undefined;
   if (!manifest || (mode === 'query' && !query)) throw new Error('UNKNOWN_SKILL_OR_QUERY');
+  if (query && !isStandaloneQuery(query)) throw new Error('QUERY_REQUIRES_WORKFLOW');
   const declared = new Map((manifest.inputs ?? []).map(item => [item.name, item]));
   const names = query ? query.template?.parameters ?? [] : [...declared.keys()];
   return Object.entries(input).flatMap(([name, value]) => {

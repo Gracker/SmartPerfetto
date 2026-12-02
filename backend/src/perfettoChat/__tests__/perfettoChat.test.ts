@@ -47,6 +47,7 @@ describe('Perfetto chat contracts', () => {
 
   it.each([
     ['MODEL_REQUEST_LIMIT', 'MODEL_REQUEST_LIMIT'],
+    ['MODEL_CONNECTION_FAILED', 'MODEL_CONNECTION_FAILED'],
     ['TOOL_BUDGET_EXCEEDED', 'TOOL_BUDGET_EXCEEDED'],
     ['private upstream detail', 'MODEL_RESPONSE_FAILED'],
   ])('projects %s into the public turn terminal', async (reason, publicCode) => {
@@ -129,18 +130,23 @@ describe('Perfetto chat contracts', () => {
     files.set(root + 'queries/startup.json', Buffer.from(JSON.stringify({queries: [
       {id: 'startup/overview', template: {parameters: ['start_ts', 'package']}},
       {id: 'startup/dependent', template: {result_dependencies: ['overview']}},
+      {id: 'startup/matrix', template: {result_dependencies: [], result_references: ['overview']}},
     ]})));
     const bundle: Bundle = {name: 'fixture', description: 'fixture', files};
     expect(describeSkillCatalog(bundle, undefined, 'start')).toEqual({skills: ['startup']});
     expect(describeSkillCatalog(bundle, 'startup')).toMatchObject({queries: [
       {id: 'startup/overview', standalone: true, parameters: ['start_ts', 'package'], nullableParameters: ['package']},
       {id: 'startup/dependent', standalone: false},
+      {id: 'startup/matrix', standalone: false},
     ]});
     expect(discoverPerfetto(bundle, '启动', 0)).toMatchObject({queries: [
       {id: 'startup/overview', parameters: ['start_ts', 'package'], nullableParameters: ['package']},
     ]});
     expect(discoverPerfetto(bundle, 'Launch', 0)).toMatchObject({skills: [{id: 'startup', requiredInputs: ['start_ts']}],
       queries: [{id: 'startup/overview'}]});
+    for (const id of ['startup/dependent', 'startup/matrix']) {
+      expect(() => parameterArgs(bundle, 'query', id, {})).toThrow('QUERY_REQUIRES_WORKFLOW');
+    }
     expect(parameterArgs(bundle, 'query', 'startup/overview', {start_ts: '9007199254740993', package: null}))
       .toEqual(['--param', 'start_ts=9007199254740993', '--param', 'package=null']);
     expect(parameterArgs(bundle, 'skill', 'startup', {start_ts: '9007199254740993'}))
@@ -233,6 +239,13 @@ describe('Perfetto chat contracts', () => {
       expect(page).toMatchObject({queryId, timelineIntervals: query.timelineIntervals});
       expect(references).toHaveLength(2);
       expect(references[1]).toMatchObject({label: queryId, ...interval});
+      // Non-locatable rows can precede valid intervals in a native result.
+      native.mockResolvedValueOnce({queryId, status: 'observed', rows: [
+        ...invalid, {dur: '0'}, row, row, row, row,
+      ]});
+      const later = await invoke('query_trace', {id: queryId});
+      expect(later.timelineIntervals.map((ref: {rowIndex: number}) => ref.rowIndex)).toEqual([3, 4, 5]);
+      expect(references).toHaveLength(5);
     } finally {
       native.mockRestore();
     }
@@ -259,6 +272,40 @@ function resolvePython(): string | undefined {
 
 const python = resolvePython();
 const processGroupTest = python ? it : it.skip;
+processGroupTest('retains late workflow measurements when nested steps exhaust the projection', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'perfetto-chat-evidence-'));
+  const scriptDir = path.join(dir, 'scripts');
+  const input = path.join(dir, 'input.trace');
+  const previousEstimate = process.env.SMARTPERFETTO_TP_MIN_ESTIMATE_BYTES;
+  process.env.SMARTPERFETTO_TP_MIN_ESTIMATE_BYTES = '1';
+  try {
+    await mkdir(scriptDir);
+    await writeFile(input, 'fixture');
+    await writeFile(path.join(scriptDir, 'perfetto_skill.py'), [
+      'import json, sys',
+      'from pathlib import Path',
+      'items = [dict(skill_id="nested", query_id=f"nested/{i}", rows=[]) for i in range(25)]',
+      'items[21] = dict(skill_id="workflow", query_id="workflow/summary", status="observed", rows=[{"value": 42}])',
+      'out = Path(sys.argv[sys.argv.index("--output-dir") + 1]) / "result.json"',
+      'out.write_text(json.dumps(dict(skill_id="workflow", status="completed", evidence=items)))',
+    ].join('\n'));
+    const bundle: Bundle = {name: 'fixture', description: '', files: new Map([
+      ['references/generated/runtime/skills/workflow.json', Buffer.from('{"inputs":[]}')],
+    ])};
+    const result = await runner.runStandardSkill({bundle, root: dir, python: python!, processor: '', processorDigest: ''},
+      input, 'skill', 'workflow', {}, new AbortController().signal) as {evidence: {queryId: string}[]; truncated: boolean};
+    expect(result.truncated).toBe(true);
+    expect(result.evidence).toHaveLength(15);
+    expect(result.evidence.slice(-2)).toMatchObject([
+      {queryId: 'workflow/summary', status: 'observed', rows: [{value: 42}]}, {queryId: 'nested/24'},
+    ]);
+  } finally {
+    if (previousEstimate === undefined) delete process.env.SMARTPERFETTO_TP_MIN_ESTIMATE_BYTES;
+    else process.env.SMARTPERFETTO_TP_MIN_ESTIMATE_BYTES = previousEstimate;
+    await rm(dir, {recursive: true, force: true});
+  }
+});
+
 processGroupTest('cancels the Python supervisor and its separate native process group (POSIX, Python 3.11+)', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'perfetto-chat-cancel-'));
   const scripts = path.join(dir, 'scripts');

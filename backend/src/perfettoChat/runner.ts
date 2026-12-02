@@ -110,8 +110,21 @@ elif mode == "query":
     result = evidence(document)
 else:
     items = document.get("evidence", [])
-    result = dict(skillId=document.get("skill_id"), status=document.get("status"),
-        evidence=[evidence(item) for item in items[:15]], truncated=len(items) > 15)
+    skill_id = document.get("skill_id")
+    limit = 15
+    indexes = range(len(items))
+    if len(items) > limit:
+        # Keep the terminal step and the requested Skill's own results ahead of nested work.
+        # Publish the selected rows in their original execution order.
+        def priority(i):
+            if i == len(items) - 1:
+                return (0, 0)
+            if skill_id and items[i].get("skill_id") == skill_id:
+                return (1, -i)
+            return (2, i)
+        indexes = sorted(sorted(indexes, key=priority)[:limit])
+    result = dict(skillId=skill_id, status=document.get("status"),
+        evidence=[evidence(items[i]) for i in indexes], truncated=len(items) > limit)
 print("CHAT_RESULT " + json.dumps(result, ensure_ascii=False, allow_nan=False))
 `;
 

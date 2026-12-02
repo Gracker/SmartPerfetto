@@ -7547,6 +7547,30 @@ kbd.pf-keycap.pf-spacing-large {
   white-space: nowrap;
 }
 
+.ai-analysis-mode-selector {
+  position: static;
+}
+
+.ai-analysis-mode-menu {
+  width: min(290px, 100%);
+  max-height: min(55vh, 360px);
+  overflow-y: auto;
+}
+
+.ai-mode-menu-copy {
+  flex: 1;
+  min-width: 0;
+}
+.ai-mode-menu-copy small {
+  display: block;
+  margin-top: 2px;
+  color: var(--chat-text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 400;
+  white-space: normal;
+}
+
 .ai-input {
   width: 100%;
   min-height: 38px;
@@ -12342,6 +12366,14 @@ tr.detail-row .expanded-empty.compact .empty-sections {
 .pf-perfetto-chat button:not([disabled]) {
   cursor: pointer;
 }
+.pf-perfetto-chat button:not([disabled]):hover {
+  background: var(--pf-color-background-secondary);
+}
+.pf-perfetto-chat button[type=submit]:not([disabled]) {
+  background: var(--pf-color-primary);
+  color: var(--pf-color-text-on-primary);
+  border-color: transparent;
+}
 .pf-perfetto-chat button[disabled] {
   opacity: 0.55;
 }
@@ -12380,6 +12412,44 @@ tr.detail-row .expanded-empty.compact .empty-sections {
   overflow: auto;
   overscroll-behavior: contain;
   padding-block: 6px;
+}
+
+.pf-perfetto-chat__start {
+  margin-block: 12px;
+}
+.pf-perfetto-chat__start p:first-child {
+  font-weight: 600;
+}
+
+.pf-perfetto-chat__examples,
+.pf-perfetto-chat__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pf-perfetto-chat__examples button,
+.pf-perfetto-chat__links button {
+  max-inline-size: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+  padding: 6px 9px;
+}
+
+.pf-perfetto-chat__evidence {
+  margin-block-start: 8px;
+}
+.pf-perfetto-chat__evidence summary {
+  cursor: pointer;
+}
+.pf-perfetto-chat__evidence .pf-perfetto-chat__links {
+  margin-block-start: 6px;
+}
+.pf-perfetto-chat__evidence small {
+  display: block;
+}
+
+.pf-perfetto-chat__focus-hint {
+  flex-basis: 100%;
 }
 
 .pf-perfetto-chat__round {

@@ -70,7 +70,9 @@ export function makeChatTools({bundle, getTrace, signal, authorize, onBudgetExce
           const code = error instanceof Error ? error.message : '';
           return content({
             error: /^([A-Z]+_)+[A-Z]+$/.test(code) ? code : 'TOOL_UNAVAILABLE',
-            ...(['UNKNOWN_SKILL_OR_QUERY', 'INVALID_SKILL_PARAMETER'].includes(code) ? {
+            ...(code === 'QUERY_REQUIRES_WORKFLOW' ? {
+              hint: 'Use run_perfetto_skill with the Skill ID before the slash and its declared inputs. This step needs the context of its workflow.',
+            } : ['UNKNOWN_SKILL_OR_QUERY', 'INVALID_SKILL_PARAMETER'].includes(code) ? {
               hint: 'Call discover_perfetto with {"search":""} to browse or use one English topic as search. Copy an exact returned id and bind its declared parameters.',
             } : ['RESOURCE_UNAVAILABLE', 'INVALID_RESOURCE_REQUEST'].includes(code) ? {
               hint: 'Read an exact file with read_perfetto_resource({"path":"SKILL.md"}). For query or Skill lookup call discover_perfetto({"search":""}) or search with one English topic.',
@@ -149,10 +151,10 @@ export function makeChatTools({bundle, getTrace, signal, authorize, onBudgetExce
         const evidence = 'evidence' in result ? result.evidence : [result];
         for (const item of evidence) {
           if (!item.queryId || !item.rows || item.status !== 'observed') continue;
-          for (const [rowIndex, row] of item.rows.slice(0, 3).entries()) {
+          for (const [rowIndex, row] of item.rows.entries()) {
+            if (references >= 24 || (item.timelineIntervals?.length ?? 0) >= 3) break;
             const interval = observedTraceInterval(row, trace.probe.bounds);
             if (!interval) continue;
-            if (references >= 24) break;
             references++;
             (item.timelineIntervals ??= []).push({rowIndex, ...interval});
             onReference({referenceId: randomUUID(), toolCallId, traceId: trace.id,

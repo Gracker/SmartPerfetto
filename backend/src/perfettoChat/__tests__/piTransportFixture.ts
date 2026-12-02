@@ -15,9 +15,15 @@ async function main(): Promise<void> {
   let gates = 0;
   let deltas = '';
   let manyTools = false;
+  let disconnect = false;
   let nativeMode: 'answer' | 'ignore' | undefined;
   let startRequests = 0;
   const server = http.createServer(async (req, res) => {
+    if (disconnect) {
+      requests++;
+      res.destroy();
+      return;
+    }
     let body = '';
     for await (const chunk of req) body += chunk;
     const request = JSON.parse(body);
@@ -168,6 +174,10 @@ async function main(): Promise<void> {
       assert.equal(requests - startRequests, 12);
       assert.equal(executions, 11);
     }
+    disconnect = true;
+    const beforeDisconnect = requests;
+    await assert.rejects(runPiTurn({...turn, canDispatch: async () => {}}), /MODEL_CONNECTION_FAILED/);
+    assert.equal(requests, beforeDisconnect + 1);
     console.log('transport-ok');
   } finally {
     server.closeAllConnections();
