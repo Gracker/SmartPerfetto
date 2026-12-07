@@ -721,11 +721,13 @@ test('npm registry wait is bounded by its sleep budget', REGISTRY_STEP_TEST, () 
   assert.match(result.stderr, /gh run rerun 4242 --failed/);
 });
 
-test('backend CI installs both dependency trees for the fast and manual full gates', () => {
+test('backend CI installs both dependency trees and checks out the UI for the manual full gate', () => {
   const workflow = loadYaml(readFileSync(
     join(root, '.github/workflows/backend-agent-regression-gate.yml'), 'utf8',
   ));
   const steps = workflow.jobs.backend.steps;
+  const checkout = steps.find(step => step.uses?.startsWith('actions/checkout@'));
+  assert.equal(checkout.with.submodules, '${{ inputs.full || false }}');
   const setup = steps.find(step => step.uses?.startsWith('actions/setup-node@'));
   assert.match(setup.with['cache-dependency-path'], /package-lock\.json\s+backend\/package-lock\.json/);
   assert.ok(steps.some(step => step.run === 'npm ci && npm --prefix backend ci'));
