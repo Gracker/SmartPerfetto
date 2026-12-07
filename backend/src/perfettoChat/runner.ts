@@ -105,7 +105,8 @@ if mode == "probe":
     trace = document["trace"]
     result = dict(bounds={key: str(trace[key]) for key in ("start_ns", "end_ns")},
         available=document.get("available"), missing=document.get("missing"),
-        notRecorded=document.get("not_recorded"), recordedEmpty=document.get("recorded_empty"))
+        notRecorded=document.get("not_recorded"), recordedEmpty=document.get("recorded_empty"),
+        unknown=document.get("unknown"))
 elif mode == "query":
     result = evidence(document)
 else:

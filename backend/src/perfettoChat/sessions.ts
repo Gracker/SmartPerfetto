@@ -6,7 +6,7 @@ import {chatProfileRevision, loadChatProfile, type ChatProfile} from './config';
 import {runPiTurn, type ChatExchange} from './piSession';
 import {isSkillRunnerAvailable, runStandardSkill} from './runner';
 import {isTraceTimestamp, loadSkillBundle, loadSkillRuntime} from './skillBundle';
-import {makeChatTools, type ProbeResult} from './tools';
+import {makeChatTools, type ProbeResult, type QueryReceipt} from './tools';
 import {prepareTraceInput, resolveChatTrace, selectionWithinBounds, type Selection, type TraceAsset} from './trace';
 
 const TTL = 30 * 60_000;
@@ -25,6 +25,8 @@ export class ChatAdmissionError extends Error {
 
 type EventBody =
   | {type: 'turn_started'}
+  | {type: 'answer_reset'}
+  | {type: 'trace_query_results'; traceId: string; queries: QueryReceipt[]}
   | {type: 'answer_delta'; delta: string}
   | {type: 'tool_status'; tool: string}
   | ({type: 'trace_reference'} & import('./tools').TraceReference)
@@ -178,8 +180,10 @@ export async function executeChatTurn(
       tools: makeChatTools({bundle, getTrace, signal, authorize,
         onBudgetExceeded: () => turn.controller.abort('TOOL_BUDGET_EXCEEDED'),
         onTool: tool => emit({type: 'tool_status', tool}),
+        onResults: (traceId, queries) => emit({type: 'trace_query_results', traceId, queries}),
         onReference: reference => emit({type: 'trace_reference', ...reference}),
       }),
+      onDiscardDraft: () => emit({type: 'answer_reset'}),
       onDelta: delta => {
         if (signal.aborted) return;
         deltaLength += delta.length;

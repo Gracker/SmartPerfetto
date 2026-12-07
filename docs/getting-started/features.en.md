@@ -22,8 +22,10 @@ Entry points:
 - Open the address your entry point prints (`./start.sh` and Docker default to `http://127.0.0.1:10000`).
 - Load a trace.
 - Open the SmartPerfetto AI Assistant panel.
-- Choose an analysis mode: `Chat` (default), `Fast`, `Full`, or `Auto`.
+- Start in `Chat` to describe a symptom and ask follow-up questions. Choose `Fast` to check a fact in fewer steps, `Full` to investigate a cause, or `Auto` to let the system choose the analysis budget.
 - Ask a question.
+
+Without a trace, open AI Conversation and type a question or edit one of the examples before sending. If restored history came from a trace-backed conversation, the page tells you whether your next question will use that recording.
 
 Output:
 

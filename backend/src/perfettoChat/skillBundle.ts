@@ -10,7 +10,8 @@ import path from 'node:path';
 
 export const SKILL_COMMIT = '3afbec19393b21dc2d83c4659327fd6440776ac6';
 const BUNDLE_DIGEST = 'e874fde5d71b2423cd417fa923cc03f3d0f86b65204d2c147aeb97e729196bd6';
-const RUNTIME = 'references/generated/runtime/';
+const GENERATED = 'references/generated/';
+const RUNTIME = GENERATED + 'runtime/';
 const RESOURCE_LIMIT = 16_000;
 
 export interface Bundle {
@@ -183,6 +184,7 @@ interface SkillManifest {
 }
 interface QueryManifest {
   id: string;
+  path?: string;
   template?: {
     parameters?: string[];
     result_dependencies?: string[];
@@ -204,6 +206,7 @@ function isStandaloneQuery(query: QueryManifest): boolean {
 
 interface CatalogEntry {id: string; title?: string; workflow?: string}
 interface CatalogQuery extends CatalogEntry {
+  sqlResource?: string;
   parameters: string[];
   nullableParameters: string[];
 }
@@ -232,7 +235,9 @@ export function discoverPerfetto(bundle: Bundle, search: string, offset: number)
         const parameters = query.template?.parameters ?? [];
         const title = manifest.steps?.find(step => step.query_id === query.id)?.name;
         const nullableParameters = parameters.filter(name => allowsNullQueryParameter(inputs.find(input => input.name === name)));
-        standalone.push({entry: {id: query.id, title, workflow: manifest.workflow, parameters, nullableParameters},
+        const sqlResource = query.path && /^sql\/(?:[\w-]+\/)+[\w.-]+\.sql$/.test(query.path) &&
+          bundle.files.has(GENERATED + query.path) ? GENERATED + query.path : undefined;
+        standalone.push({entry: {id: query.id, title, workflow: manifest.workflow, parameters, nullableParameters, sqlResource},
           verified: query.validation?.default_execution === 'verified'});
       }
     }

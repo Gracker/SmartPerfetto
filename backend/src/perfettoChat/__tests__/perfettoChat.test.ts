@@ -121,6 +121,8 @@ describe('Perfetto chat contracts', () => {
     const root = 'references/generated/runtime/';
     const files = new Map<string, Buffer>();
     files.set('SKILL.md', Buffer.from('fixture skill'));
+    const sqlResource = 'references/generated/sql/startup/measurement.sql';
+    files.set(sqlResource, Buffer.from('SELECT time_to_initial_display AS ttid'));
     files.set(root + 'skill-index.json', Buffer.from(JSON.stringify({skills: {startup: 'skills/startup.json'}})));
     files.set(root + 'skills/startup.json', Buffer.from(JSON.stringify({runtime_status: 'executable', workflow: 'launch',
       steps: [{query_id: 'startup/overview', name: '启动统计'}], inputs: [
@@ -128,7 +130,7 @@ describe('Perfetto chat contracts', () => {
       {name: 'package', type: 'string', required: false},
     ]})));
     files.set(root + 'queries/startup.json', Buffer.from(JSON.stringify({queries: [
-      {id: 'startup/overview', template: {parameters: ['start_ts', 'package']}},
+      {id: 'startup/overview', path: 'sql/startup/measurement.sql', template: {parameters: ['start_ts', 'package']}},
       {id: 'startup/dependent', template: {result_dependencies: ['overview']}},
       {id: 'startup/matrix', template: {result_dependencies: [], result_references: ['overview']}},
     ]})));
@@ -144,6 +146,12 @@ describe('Perfetto chat contracts', () => {
     ]});
     expect(discoverPerfetto(bundle, 'Launch', 0)).toMatchObject({skills: [{id: 'startup', requiredInputs: ['start_ts']}],
       queries: [{id: 'startup/overview'}]});
+    const discovered = discoverPerfetto(bundle, '启动', 0).queries[0];
+    expect(discovered.sqlResource).toBe(sqlResource);
+    expect(readSkillResource(bundle, discovered.sqlResource!, 0)).toMatchObject({text: 'SELECT time_to_initial_display AS ttid'});
+    const missing = {...bundle, files: new Map(files)};
+    missing.files.delete(sqlResource);
+    expect(discoverPerfetto(missing, '启动', 0).queries[0].sqlResource).toBeUndefined();
     for (const id of ['startup/dependent', 'startup/matrix']) {
       expect(() => parameterArgs(bundle, 'query', id, {})).toThrow('QUERY_REQUIRES_WORKFLOW');
     }
@@ -200,11 +208,13 @@ describe('Perfetto chat contracts', () => {
     const invalid = [{...row, end_ts: '100'}, {...row, ts: '0'}];
     const bundle: Bundle = {name: 'fixture', description: 'fixture', files: new Map()};
     const references: TraceReference[] = [];
+    const onResults = jest.fn();
+    const authorize = jest.fn(async () => {});
     const native = jest.spyOn(runner, 'runStandardSkill');
     const signal = new AbortController().signal;
     const tools = makeChatTools({
-      bundle, signal, authorize: async () => {}, onBudgetExceeded: () => {}, onTool: () => {},
-      onReference: reference => references.push(reference),
+      bundle, signal, authorize, onBudgetExceeded: () => {}, onTool: () => {},
+      onResults, onReference: reference => references.push(reference),
       getTrace: async () => ({
         id: 'private-trace-id', file: '/private/trace', probe: {bounds: {start_ns: '40918196364721', end_ns: interval.endNs}},
         runtime: {bundle, root: '', python: '', processor: '', processorDigest: ''},
@@ -223,6 +233,7 @@ describe('Perfetto chat contracts', () => {
     try {
       native.mockResolvedValueOnce(observed);
       const query = await invoke('query_trace', {id: queryId});
+      expect(onResults).toHaveBeenLastCalledWith('private-trace-id', [{queryId, rowCount: 3}]);
       expect(query.timelineIntervals).toEqual([{rowIndex: 0, ...interval,
         startSecondsFromTraceStart: '1.646843304', endSecondsFromTraceStart: '1.948682741'}]);
       expect(references).toEqual([{referenceId: expect.any(String), traceId: 'private-trace-id',
@@ -230,13 +241,17 @@ describe('Perfetto chat contracts', () => {
 
       const large = Array.from({length: 28}, () => ({text: 'x'.repeat(1000)}));
       native.mockResolvedValueOnce({skillId: 'example', status: 'completed', evidence: [
-        {queryId: 'example/empty', status: 'empty', rows: []},
+        {queryId: 'example/empty', status: 'empty', rowCount: 0, rows: []},
         {queryId, status: 'observed', rows: [row, ...invalid, ...large], rowCount: 31},
       ]});
       const skill = await invoke('run_perfetto_skill', {id: 'example'});
       expect(skill.evidence[1]).toMatchObject({queryId, timelineIntervals: query.timelineIntervals});
       const page = await invoke('read_perfetto_result', {resultId: skill.resultId, evidenceIndex: 1});
       expect(page).toMatchObject({queryId, timelineIntervals: query.timelineIntervals});
+      expect(onResults.mock.calls).toHaveLength(2); // Reading a page doesn't execute a query.
+      expect(onResults).toHaveBeenLastCalledWith('private-trace-id', [
+        {queryId: 'example/empty', rowCount: 0}, {queryId, rowCount: 31},
+      ]);
       expect(references).toHaveLength(2);
       expect(references[1]).toMatchObject({label: queryId, ...interval});
       // Non-locatable rows can precede valid intervals in a native result.
@@ -245,6 +260,28 @@ describe('Perfetto chat contracts', () => {
       ]});
       const later = await invoke('query_trace', {id: queryId});
       expect(later.timelineIntervals.map((ref: {rowIndex: number}) => ref.rowIndex)).toEqual([3, 4, 5]);
+      expect(references).toHaveLength(5);
+      const queryTool = tools.find(tool => tool.name === 'query_trace')!;
+      const metadata = async (result: unknown) => {
+        native.mockResolvedValueOnce(result);
+        return (await queryTool.execute('call', {id: queryId}, signal, undefined,
+          {} as Parameters<typeof queryTool.execute>[4])).details;
+      };
+      const empty = {queryId, status: 'empty', rows: [], rowCount: 0};
+      expect(await metadata(empty)).toEqual({nativeQueryEvidence: true});
+      expect(onResults).toHaveBeenCalledTimes(3);
+      for (const invalid of [
+        {rowCount: undefined}, {rowCount: null}, {rowCount: -1}, {rowCount: 0.5},
+        {rowCount: Number.MAX_SAFE_INTEGER + 1}, {rowCount: 1}, {status: 'unavailable'},
+        {status: 'observed'}, {rows: [row]}, {queryId: '/private/trace'}, {queryId: 'a/' + 'x'.repeat(160)},
+      ]) expect(await metadata({...empty, ...invalid})).toEqual({});
+      expect(onResults).toHaveBeenCalledTimes(3);
+      native.mockImplementationOnce(async () => {
+        authorize.mockRejectedValueOnce(new Error('TRACE_UNAVAILABLE'));
+        return observed;
+      });
+      expect(await invoke('query_trace', {id: queryId})).toEqual({error: 'TRACE_UNAVAILABLE'});
+      expect(onResults).toHaveBeenCalledTimes(3);
       expect(references).toHaveLength(5);
     } finally {
       native.mockRestore();

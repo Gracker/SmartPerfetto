@@ -19,6 +19,7 @@ export interface PiTurn {
   text: string;
   signal: AbortSignal;
   canDispatch(): Promise<void>;
+  onDiscardDraft(): void;
   onDelta(delta: string): void;
 }
 
@@ -85,8 +86,8 @@ export async function runPiTurn(turn: PiTurn): Promise<string> {
     if (modelRequests === MODEL_REQUEST_LIMIT - 1 && turn.traceAttached) {
       // Trusted Pi tool metadata is local to this turn. Model and bundle text cannot set it.
       answerOnly = context.messages.some(message => message.role === 'toolResult' && !message.isError &&
-        message.details && typeof message.details === 'object' && 'observedTraceRows' in message.details &&
-        message.details.observedTraceRows === true);
+        message.details && typeof message.details === 'object' && 'nativeQueryEvidence' in message.details &&
+        message.details.nativeQueryEvidence === true);
     }
     // The final request uses the original question and native evidence, with no executable declarations.
     const requestContext = answerOnly
@@ -160,6 +161,9 @@ export async function runPiTurn(turn: PiTurn): Promise<string> {
     }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const message = event.message;
+      // Text preceding a native tool call is interim commentary, even if tool validation fails.
+      if (!turn.signal.aborted && message.content.some(part => part.type === 'toolCall') &&
+          message.content.some(part => part.type === 'text' && part.text)) turn.onDiscardDraft();
       finalText = message.stopReason === 'stop'
         ? message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('')
         : undefined;

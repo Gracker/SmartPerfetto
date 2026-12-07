@@ -914,6 +914,7 @@ may be sent to that service. Confirming starts a new conversation bound to this 
 Earlier messages remain visible in the panel. The new conversation receives only questions
 asked after attachment. Summaries that depend on earlier results, such as the startup evidence
 matrix, run as part of their Skill so that they receive the observed inputs.
+Expand Show recorded queries to see the retained query names and row counts for this turn. Zero rows means that the query found no matches. Check recording coverage before ruling out an event.
 Expand Timeline evidence and choose an observed interval by its time from
 the start of the recording and its query name to locate it in the Viewer.
 Conversations live in process memory. Start a new chat after reloading the page or restarting the backend.

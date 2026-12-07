@@ -18,15 +18,27 @@ export interface TraceReference {
 }
 
 export interface ProbeResult { bounds: TraceBounds }
-function content(result: unknown, hasTraceRows = false, skillDocument = false) {
+function content(result: unknown, hasTraceEvidence = false, skillDocument = false) {
   const text = JSON.stringify(result);
   return {
     content: [{type: 'text' as const, text: text.length <= TOOL_RESULT_LIMIT ? text :
       JSON.stringify({error: 'TOOL_RESULT_TOO_LARGE'})}],
     details: text.length <= TOOL_RESULT_LIMIT ? {
-      ...(hasTraceRows ? {observedTraceRows: true} : {}), ...(skillDocument ? {skillDocument: true} : {}),
+      ...(hasTraceEvidence ? {nativeQueryEvidence: true} : {}), ...(skillDocument ? {skillDocument: true} : {}),
     } : {},
   };
+}
+
+// Keep this browser projection separate from model context and native rows.
+export interface QueryReceipt {queryId: string; rowCount: number}
+
+function queryReceipt(item: ChatEvidence): QueryReceipt | undefined {
+  const {queryId, rowCount, rows, status} = item;
+  if (typeof queryId !== 'string' || queryId.length > 160 || !/^[\w-]+\/[\w.-]+$/.test(queryId) ||
+      typeof rowCount !== 'number' || !Number.isSafeInteger(rowCount) || !Array.isArray(rows)) return;
+  const empty = status === 'empty' && rowCount === 0 && rows.length === 0;
+  const observed = status === 'observed' && rows.length > 0 && rowCount >= rows.length;
+  return empty || observed ? {queryId, rowCount} : undefined;
 }
 
 interface ToolOptions {
@@ -36,10 +48,11 @@ interface ToolOptions {
   authorize(): Promise<void>;
   onBudgetExceeded(): void;
   onTool(name: string): void;
+  onResults(traceId: string, queries: QueryReceipt[]): void;
   onReference(reference: TraceReference): void;
 }
 
-export function makeChatTools({bundle, getTrace, signal, authorize, onBudgetExceeded, onTool, onReference}: ToolOptions): ChatTool[] {
+export function makeChatTools({bundle, getTrace, signal, authorize, onBudgetExceeded, onTool, onReference, onResults}: ToolOptions): ChatTool[] {
   if (!bundle) return [];
   type Params = Record<string, unknown>;
   let toolCalls = 0;
@@ -63,7 +76,7 @@ export function makeChatTools({bundle, getTrace, signal, authorize, onBudgetExce
           const result = await run(params, id);
           await authorize();
           signal.throwIfAborted();
-          return content(result, nativeEvidence && hasObservedRows(result),
+          return content(result, nativeEvidence && hasQueryEvidence(result),
             name === 'read_perfetto_resource' && params.path !== 'catalog');
         } catch (error) {
           signal.throwIfAborted();
@@ -149,6 +162,8 @@ export function makeChatTools({bundle, getTrace, signal, authorize, onBudgetExce
         await authorize();
         signal.throwIfAborted();
         const evidence = 'evidence' in result ? result.evidence : [result];
+        const queries = evidence.map(queryReceipt).filter(receipt => receipt !== undefined);
+        if (queries.length) onResults(trace.id, queries);
         for (const item of evidence) {
           if (!item.queryId || !item.rows || item.status !== 'observed') continue;
           for (const [rowIndex, row] of item.rows.entries()) {
@@ -176,8 +191,9 @@ function validOffset(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-function hasObservedRows(result: unknown): boolean {
+function hasQueryEvidence(result: unknown): boolean {
   if (!result || typeof result !== 'object') return false;
   const items = 'evidence' in result && Array.isArray(result.evidence) ? result.evidence : [result];
-  return items.some(item => item.status === 'observed' && Array.isArray(item.rows) && item.rows.length > 0);
+  return items.some(item => (item.status === 'observed' && Array.isArray(item.rows) && item.rows.length > 0) ||
+    (item.status === 'empty' && queryReceipt(item)?.rowCount === 0));
 }

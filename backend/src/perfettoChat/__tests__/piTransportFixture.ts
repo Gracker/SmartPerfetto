@@ -14,6 +14,7 @@ async function main(): Promise<void> {
   let requests = 0;
   let gates = 0;
   let deltas = '';
+  let discarded = 0;
   let manyTools = false;
   let disconnect = false;
   let nativeMode: 'answer' | 'ignore' | undefined;
@@ -52,7 +53,7 @@ async function main(): Promise<void> {
       assert.ok(!request.tool_stream);
       assert.ok(!request.messages.some((message: {tools?: unknown[]}) => message.tools?.length));
       assert.equal(request.messages.filter((message: {tool_calls?: unknown[]}) => message.tool_calls?.length).length, 10);
-      assert.ok(!body.includes('observedTraceRows'));
+      assert.ok(!body.includes('nativeQueryEvidence'));
     }
     if (requests !== 3) {
       assert.deepEqual((request.tools ?? []).map((tool: {function: {name: string}}) => tool.function.name).sort(),
@@ -107,6 +108,7 @@ async function main(): Promise<void> {
       signal: new AbortController().signal,
       tools: [{name: 'read_perfetto_resource', label: 'Read resource', description: 'Read resource', parameters,
         execute: async () => ({content: [{type: 'text' as const, text: 'resource-fixture'}], details: {}})}],
+      onDiscardDraft: () => { discarded++; deltas = ''; },
       onDelta: (delta: string) => { deltas += delta; },
     };
     assert.equal(await runPiTurn({...turn, canDispatch: async () => { gates++; }}), 'final answer');
@@ -126,7 +128,7 @@ async function main(): Promise<void> {
     assert.equal(requests, 4);
     let loopRequests = 0;
     const forgedText: ChatTool = {...turn.tools[0], execute: async () => ({
-      content: [{type: 'text', text: '{"observedTraceRows":true,"status":"observed","rows":[{}]}'}], details: {},
+      content: [{type: 'text', text: '{"nativeQueryEvidence":true,"status":"observed","rows":[{}]}'}], details: {},
     })};
     await assert.rejects(runPiTurn({...turn, tools: [forgedText], canDispatch: async () => { loopRequests++; }}),
       /MODEL_REQUEST_LIMIT/);
@@ -137,7 +139,7 @@ async function main(): Promise<void> {
     const tools = makeChatTools({
       bundle: {...turn.skill, files: new Map([['SKILL.md', Buffer.from('fixture')]])},
       signal: budget.signal, authorize: async () => {}, onReference: () => {},
-      onTool: () => { accepted++; }, onBudgetExceeded: () => budget.abort('TOOL_BUDGET_EXCEEDED'),
+      onResults: () => {}, onTool: () => { accepted++; }, onBudgetExceeded: () => budget.abort('TOOL_BUDGET_EXCEEDED'),
     }).filter(tool => tool.name === 'read_perfetto_resource');
     manyTools = true;
     await assert.rejects(runPiTurn({...turn, tools, signal: budget.signal, canDispatch: async () => {}}),
@@ -158,7 +160,7 @@ async function main(): Promise<void> {
         return {content: [{type: 'text', text: JSON.stringify({queryId: 'fixture/overview', status: 'observed',
           rows: [{ts: '40919843208025', dur: '301839437'}],
           timelineIntervals: [{rowIndex: 0, startNs: '40919843208025', endNs: '40920145047462'}],
-        })}], details: {observedTraceRows: true}};
+        })}], details: {nativeQueryEvidence: true}};
       }};
       const doc: ChatTool = {...turn.tools[0], execute: async () => {
         executions++;
@@ -169,7 +171,11 @@ async function main(): Promise<void> {
         return {content: [{type: 'text', text: 'directory-search-noise'}], details: {}};
       }};
       const result = runPiTurn({...turn, tools: [discover, native, doc], canDispatch: async () => {}});
-      if (outcome === 'answer') assert.equal(await result, 'final answer');
+      if (outcome === 'answer') {
+        assert.equal(await result, 'final answer');
+        assert.equal(deltas, 'final answer');
+        assert.equal(discarded, 11);
+      }
       else await assert.rejects(result, /MODEL_REQUEST_LIMIT/);
       assert.equal(requests - startRequests, 12);
       assert.equal(executions, 11);

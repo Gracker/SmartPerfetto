@@ -5474,7 +5474,7 @@ kbd.pf-keycap.pf-spacing-large {
 
 .ai-conversation-page-empty {
   max-width: 520px;
-  margin: 18vh auto 0;
+  margin: clamp(12px, 4vh, 40px) auto;
   text-align: center;
 }
 .ai-conversation-page-empty h2,
@@ -5484,6 +5484,31 @@ kbd.pf-keycap.pf-spacing-large {
 .ai-conversation-page-empty p {
   margin-top: 8px;
   color: var(--chat-text-secondary);
+}
+
+.ai-conversation-page-examples {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ai-conversation-page-examples button {
+  font: inherit;
+  color: var(--chat-text);
+  background: var(--chat-bg);
+  border: 1px solid var(--chat-border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  text-align: start;
+}
+.ai-conversation-page-examples button:hover {
+  border-color: var(--chat-primary);
+}
+.ai-conversation-page-examples button:focus-visible {
+  outline: 2px solid var(--chat-primary);
+  outline-offset: 2px;
 }
 
 .ai-conversation-page-composer textarea {
@@ -12446,6 +12471,12 @@ tr.detail-row .expanded-empty.compact .empty-sections {
 }
 .pf-perfetto-chat__evidence small {
   display: block;
+}
+
+.pf-perfetto-chat__queries {
+  margin-block: 6px;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
 }
 
 .pf-perfetto-chat__focus-hint {
