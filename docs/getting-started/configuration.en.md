@@ -82,13 +82,13 @@ files below, or from Provider Manager profiles created in the frontend.
 For beginners, the UI path is the least ambiguous:
 
 1. Start SmartPerfetto; portable packages use the actual `Open:` URL printed by the launcher, while Docker defaults to `http://localhost:10000`.
-2. Open **AI Assistant Settings → Providers → Add Provider**.
+2. Before loading a trace, open **Settings → Providers** in the home page sidebar, or use **AI Assistant** in the top bar and choose **Providers** in AI Conversation. Click **Add Provider**. With a trace open, use **AI Assistant Settings → Providers** in the timeline.
 3. Choose a provider and paste the **API Key**. The name, official connection URLs, and models are prefilled. Save directly, or choose a model suggestion or enter a model ID.
 4. Click **Create Provider**. This only saves the profile.
 5. Back in the provider list, click the plug icon to test the connection, then click the provider row or choose it in the provider switcher to activate it.
 6. Verify with authenticated `/api/runtime-health`. `aiEngine.credentialSource=provider-manager` means the UI provider is active; `env-or-default` means SmartPerfetto is using env/default configuration; inspect `aiEngine.configured` to determine whether credentials are configured. Public `/health` is liveness-only.
 
-If a key is missing, expired, or rejected, first open **AI Assistant Settings → Providers** on the current backend. Update the provider-specific credentials, URL, and model, then save, test, and activate it; Bedrock/Vertex use their respective cloud authentication fields. Configuration files for the run modes below are the fallback. Restart the backend, container, or CLI after file changes, and start a new analysis session after switching configuration.
+If a model key is missing, expired, or rejected by the provider, open **Providers** in the current backend's Web UI. Update the provider credentials, URL, and model, then save, test, and activate the profile. Bedrock and Vertex use their own cloud authentication fields. If the dialog itself cannot connect to a protected SmartPerfetto backend, sign in as required by your deployment or save the backend credential under **AI Assistant Settings → Connection** in the timeline. Restart the backend, container, or CLI after editing an env file. Start a new analysis session after switching configuration.
 
 An active Provider Manager profile overrides `.env`. To make `.env` changes take effect again, choose `System Default` in the provider switcher or deactivate the active provider.
 

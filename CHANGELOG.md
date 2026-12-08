@@ -13,6 +13,10 @@ Detailed commit-level history is available via `git log`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Open Providers from the home page sidebar or AI Conversation before loading a trace. The same Provider Manager handles saving, testing, and activating a profile.
+
 ## [1.20.3] - 2026-11-27
 
 ### Security

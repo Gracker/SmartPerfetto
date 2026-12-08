@@ -27,6 +27,8 @@ SmartPerfetto 在 Perfetto UI 中内置 AI Assistant 面板。用户加载 `.pft
 
 还没有 Trace 时，可以在「AI 对话」页直接输入问题，或选一个示例改好再发。若恢复的历史来自带 Trace 的对话，页面会在发送前提示这次是否还会使用原录制。
 
+另有独立的 [Perfetto 对话实验](configuration.md#perfetto-对话实验)，默认关闭，只适用于受信任的单用户 macOS arm64 源码运行。附加录制后，可展开查询记录核对查询名和原生返回行数。零行表示该查询未找到匹配项，排除事件前还需检查录制覆盖。
+
 效果：
 
 - AI 会调用后端 TraceProcessor、SQL、Skill 和场景策略进行分析。
@@ -261,7 +263,8 @@ SmartPerfetto 支持在 UI 中管理模型 provider，也支持通过 `.env` 配
 
 入口：
 
-- AI Assistant 设置面板中的 `Providers` 页。
+- 无 Trace 时，从首页左侧 **Settings → 模型提供商**，或点 **AI 对话** 页的 **模型提供商**。
+- 加载 Trace 后，使用时间线 **AI Assistant 设置 → Providers**。
 - `backend/.env` 或 Docker 根目录 `.env`。
 - AI 输入框旁的 provider 切换入口。
 
@@ -295,6 +298,8 @@ Self-Evolution 把有效的公开反馈变成可审阅提案，并在固定 vali
 - 未配置包外持久化、缺少权限或 gate 失效时 fail-closed；默认状态不会改变普通分析。
 
 完整操作与验收步骤见 [Self-Evolution 使用与验收](self-evolution.md)。
+
+有权限的 workspace 策展者可撤回单条学习模式或重置本工作区的历史学习。维护者还可以在源码检出中准备隔离样本并比较记忆回放策略。查看 [记忆治理](../architecture/memory-governance.md)和[记忆对照评估](../architecture/memory-evaluation.md)。
 
 ## 12. Agent 辅助 GitHub 反馈
 

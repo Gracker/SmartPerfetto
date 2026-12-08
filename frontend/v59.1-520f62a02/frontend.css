@@ -5383,6 +5383,16 @@ kbd.pf-keycap.pf-spacing-large {
   gap: 8px;
 }
 
+.pf-modal-dialog.ai-providers-dialog {
+  box-sizing: border-box;
+  width: min(720px, 92vw);
+  max-width: none;
+  padding: clamp(12px, 3vw, 24px);
+}
+.pf-modal-dialog.ai-providers-dialog > main {
+  margin-top: 12px;
+}
+
 .ai-conversation-page-header button,
 .ai-conversation-full-handoff button,
 .ai-conversation-page-send {

@@ -629,8 +629,8 @@ Run:
   3. Double-click SmartPerfetto.exe and keep the launcher window open.
   4. Use the exact Open: URL printed there; the port can change when 10000 is
      already in use.
-  5. In AI Assistant Settings > Providers, create a provider, save it, test it,
-     and activate it before starting AI analysis.
+  5. Before loading a trace, open Settings > Providers in the home page sidebar.
+     Add, save, test, and activate a provider.
   6. Press Ctrl+C in the launcher window to stop SmartPerfetto cleanly.
 
 User data and logs:
@@ -691,7 +691,8 @@ Unknown Publisher 或 SmartScreen 提示。不要关闭 Microsoft Defender。
   2. 解压到普通本地目录，例如 C:\\Apps\\SmartPerfetto\\v${version}。
   3. 双击 SmartPerfetto.exe，并保持启动器窗口打开。
   4. 使用窗口中实际打印的 Open: 地址；10000 被占用时端口会自动变化。
-  5. 打开 AI Assistant 设置 > Providers，新建 Provider，保存、测试并激活。
+  5. 在首页左侧打开 Settings > 模型提供商，添加、保存、测试并激活 Provider。
+     完成后再加载 Trace。
   6. 使用完毕后在启动器窗口按 Ctrl+C 正常停止。
 
 用户数据与日志：
@@ -738,6 +739,8 @@ Run:
   1. Extract the zip.
   2. Double-click SmartPerfetto.app.
   3. Open http://127.0.0.1:10000 if the browser does not open automatically.
+  4. Before loading a trace, open Settings > Providers in the home page sidebar.
+     Add, save, test, and activate a provider.
 
 $gatekeeper_guidance
 
@@ -763,6 +766,8 @@ Run:
   1. Extract the tar.gz.
   2. Run ./SmartPerfetto.
   3. Open http://127.0.0.1:10000 if the browser does not open automatically.
+  4. Before loading a trace, open Settings > Providers in the home page sidebar.
+     Add, save, test, and activate a provider.
 
 User data:
   \${XDG_DATA_HOME:-~/.local/share}/smartperfetto

@@ -140,8 +140,10 @@ The complete prerequisites and distribution choices are in the
 
 ### 2. Configure One AI Provider
 
-After the Web UI starts, open **AI Assistant Settings → Providers**, add one
-provider, save it, test it, and activate it. Local source runs may instead configure explicit provider credentials in
+After the Web UI starts, open **Settings → Providers** in the home page sidebar,
+then add, save, test, and activate a provider before loading a trace. You can also
+open **AI Assistant** in the top bar and choose **Providers** in AI Conversation.
+Local source runs can configure explicit provider credentials in
 `backend/.env`. Claude Code login is not a model configuration. Analysis runs on
 Pi Agent Core, so for the first launch choose one provider path and follow the
 [Configuration Guide](docs/getting-started/configuration.en.md). Saved providers also

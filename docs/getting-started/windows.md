@@ -77,7 +77,8 @@ Microsoft 的说明见
 
 ## 5. 配置并激活 Provider
 
-打开 **AI Assistant 设置 → Providers**：
+启动后，在首页左侧 **Settings → 模型提供商** 打开管理窗口。也可以点顶栏
+**AI Assistant**，再点 **AI 对话** 页的 **模型提供商**。完成配置后再加载 Trace。
 
 1. 选择与账号匹配的 Provider，并以厂商控制台给出的协议、Base URL 和模型 ID 为准。
 2. 填写 **Provider API Key**。Connection 页的 backend auth token 不是模型厂商 key，

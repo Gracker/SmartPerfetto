@@ -25,7 +25,7 @@
 	}) : target, mod));
 	//#endregion
 	//#region \0perfetto:version:ui/src/virtual/version
-	var VERSION = "v59.1-69ac049bc";
+	var VERSION = "v59.1-520f62a02";
 	//#endregion
 	//#region ../../ui/src/base/utils.ts
 	function exists(value) {

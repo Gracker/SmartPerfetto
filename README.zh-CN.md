@@ -120,8 +120,9 @@ npm install -g @gracker/smartperfetto --allow-scripts=better-sqlite3
 
 ### 2. 配置一个 AI Provider
 
-Web UI 启动后，打开 **AI Assistant 设置 → Providers**，添加一个 Provider，依次保存、
-测试并激活。本地源码运行也可在 `backend/.env` 配置凭据；Claude Code 登录态不能作为模型已配置的依据。
+Web UI 启动后，在首页左侧 **Settings → 模型提供商** 添加 Provider，依次保存、测试并激活。
+这一步可以在加载 Trace 前完成。也可以从顶栏 **AI Assistant** 进入 **AI 对话**，点击
+**模型提供商**。本地源码运行可在 `backend/.env` 配置凭据；Claude Code 登录态不能作为模型已配置的依据。
 分析统一运行在 Pi Agent Core 上，第一次启动只选一条 Provider 路径，按
 [配置指南](docs/getting-started/configuration.md)操作即可。已保存 Provider
 会通过受控缓存刷新供应商支持的模型建议；目录不支持或不可用时继续使用内置预置。

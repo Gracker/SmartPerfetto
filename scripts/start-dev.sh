@@ -567,7 +567,7 @@ install_ui_deps() {
 if [ ! -f "$PROJECT_ROOT/backend/.env" ]; then
   echo "=============================================="
   echo "NOTICE: backend/.env not found."
-  echo "After startup, configure AI Assistant Settings > Providers."
+  echo "After startup, configure Settings > Providers in the home page sidebar."
   echo "Claude Code login alone does not configure the Claude Agent SDK."
   echo "Or create an env file:"
   echo "  cp backend/.env.example backend/.env"

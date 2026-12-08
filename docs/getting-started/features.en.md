@@ -27,6 +27,8 @@ Entry points:
 
 Without a trace, open AI Conversation and type a question or edit one of the examples before sending. If restored history came from a trace-backed conversation, the page tells you whether your next question will use that recording.
 
+The separate [Perfetto Chat experiment](configuration.en.md#perfetto-chat-experiment) is off by default and requires a trusted, single-user macOS arm64 source checkout. After attaching a recording, expand the query receipts to check names and native result row counts. Zero rows means the query found no matches. Check recording coverage before ruling out an event.
+
 Output:
 
 - The AI calls backend TraceProcessor, SQL, Skills, and scene strategies.
@@ -280,7 +282,8 @@ SmartPerfetto supports UI-managed model providers and `.env` configuration.
 
 Entry points:
 
-- `Providers` tab in AI Assistant settings.
+- With no trace loaded, open **Settings → Providers** in the home page sidebar, or use **Providers** in AI Conversation.
+- With a trace open, use **AI Assistant Settings → Providers** in the timeline.
 - `backend/.env` or Docker root `.env`.
 - Provider switcher near the AI input.
 
@@ -320,6 +323,8 @@ Output:
 
 See [Self-Evolution Usage And Acceptance](self-evolution.en.md) for the complete
 workflow and tests.
+
+Authorized workspace curators can withdraw an individual learned pattern or reset prior workspace learning. Maintainers can prepare isolated fixtures and compare memory replay policies from a source checkout. See [memory governance](../architecture/memory-governance.en.md) and [memory comparison evaluation](../architecture/memory-evaluation.en.md).
 
 ## 12. Agent-Assisted GitHub Feedback
 

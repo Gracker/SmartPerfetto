@@ -85,7 +85,9 @@ manually. Services bind to 127.0.0.1 and do not listen on the LAN by default.
 
 ## 5. Configure And Activate A Provider
 
-Open **AI Assistant Settings → Providers**:
+After launch, open **Settings → Providers** in the home page sidebar. You can also
+choose **AI Assistant** in the top bar and click **Providers** in AI Conversation.
+Complete provider setup before loading a trace.
 
 1. Choose the Provider that matches your account. Treat the provider console as authoritative
    for protocol, Base URL, and model IDs.

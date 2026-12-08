@@ -8,8 +8,8 @@ This page selects the shortest startup path. For complete model and proxy config
 
 - **Windows desktop users**: prefer the `windows-x64` portable archive. Open the
   [Latest Release](https://github.com/Gracker/SmartPerfetto/releases/latest), download and
-  verify SHA256, use Extract All, run `SmartPerfetto.exe`, save/test/activate a Provider in
-  the UI, then load a trace. Follow the complete [Windows guide](windows.en.md).
+  verify SHA256, use Extract All, and run `SmartPerfetto.exe`. Open **Settings → Providers**
+  to save, test, and activate a provider, then load a trace. Follow the complete [Windows guide](windows.en.md).
 - **macOS or Linux desktop users**: download the matching `macos-arm64` or
   `linux-x64` portable archive; it bundles Node.js, the backend, the pre-built
   UI, and trace processor. Platform requirements are in
@@ -90,8 +90,8 @@ The backend starts automatically and the frontend uses the checked-in pre-built 
 ## 6. Docker Or Source Users: First Analysis
 
 1. Open `http://localhost:10000`.
-2. Load a Perfetto trace.
-3. Open AI Assistant.
+2. If you have not configured a model, open **Settings → Providers** in the home page sidebar. Add, save, test, and activate a provider before loading a trace.
+3. Load a Perfetto trace and open the timeline's AI Assistant.
 4. Ask a question, for example `Analyze scrolling jank`.
 
 Common prompts:

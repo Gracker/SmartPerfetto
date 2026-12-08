@@ -187,7 +187,7 @@ Windows 用户操作以 [Windows 配置与运行指南](../getting-started/windo
 - Linux：`${XDG_DATA_HOME:-~/.local/share}/smartperfetto` 和
   `${XDG_STATE_HOME:-~/.local/state}/smartperfetto/logs`。
 
-AI 分析推荐在 UI 里配置 Provider profile。需要 env 凭证时，在对应用户数据目录
+在首页左侧 **Settings → 模型提供商** 保存、测试并激活 Provider 后，就可以加载 Trace 开始 AI 分析。需要 env 凭证时，在对应用户数据目录
 创建 `env` 文件后重启启动器。
 
 便携包启动时会将可写的上传目录通过 `UPLOAD_DIR` 传给后端，并在用户数据根目录下

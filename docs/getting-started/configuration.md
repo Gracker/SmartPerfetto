@@ -69,13 +69,13 @@ Self-Evolution 工作流。`Connection` 页里的高级 backend auth token 是�
 初学者优先走 UI，最不容易混淆：
 
 1. 启动 SmartPerfetto；免安装包使用启动器打印的实际 `Open:` 地址，Docker 默认打开 `http://localhost:10000`。
-2. 打开 **AI Assistant Settings → Providers → Add Provider**。
+2. 无需导入 Trace。在首页左侧打开 **Settings → 模型提供商**，或从顶栏 **AI Assistant** 进入 **AI 对话**，然后点 **模型提供商 → 添加提供商**。Trace 已打开时，仍可从时间线 **AI Assistant 设置 → Providers** 管理配置。
 3. 选择 provider，填写 **API Key**。名称、官方连接地址和模型已预填，通常可以直接保存；需要换模型时，可从建议中选择或直接输入模型 ID。
 4. 点击 **Create Provider**。这一步只是保存 profile。
 5. 回到 provider 列表，先点插头图标测试连接，再点击 provider 行或在输入框旁的 provider switcher 里选择它来激活。
 6. 用带鉴权的 `/api/runtime-health` 验证。`aiEngine.credentialSource=provider-manager` 表示 UI provider 已经生效；`env-or-default` 表示仍在使用 env/默认配置；是否已配置凭据需检查 `aiEngine.configured`。公开 `/health` 只用于存活检查。
 
-Key 缺失、过期或认证被拒绝时，优先回到当前后端网页的 **AI Assistant Settings → Providers**，更新对应供应商的凭据、地址和模型，保存、测试连接并激活；Bedrock/Vertex 使用各自的云认证字段。其次才使用下述运行方式对应的配置文件。修改文件后重启对应后端、容器或 CLI，切换配置后新建分析会话。
+模型 Key 缺失、过期或被供应商拒绝时，在当前后端网页打开 **模型提供商**，更新供应商凭据、地址和模型，再保存、测试并激活。Bedrock 和 Vertex 使用各自的云认证字段。如果管理窗口本身无法连接受保护的 SmartPerfetto 后端，先按部署要求登录，或在时间线的 **AI Assistant 设置 → Connection** 保存后端凭证。修改 env 文件后重启对应后端、容器或 CLI。切换配置后新建分析会话。
 
 active Provider Manager profile 会覆盖 `.env`。如果希望 `.env` 修改重新生效，在 provider switcher 里选择 `System Default`，或在设置里停用 active provider。
 

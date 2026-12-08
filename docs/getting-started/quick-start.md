@@ -8,7 +8,7 @@
 
 - **Windows 桌面用户**：优先下载 `windows-x64` 免安装包。打开
   [Latest Release](https://github.com/Gracker/SmartPerfetto/releases/latest)，下载并校验
-  SHA256，全部解压，运行 `SmartPerfetto.exe`，在 UI 中保存、测试并激活 Provider，
+  SHA256，全部解压，运行 `SmartPerfetto.exe`，在首页左侧 **Settings → 模型提供商** 保存、测试并激活 Provider，
   再加载 trace。完整步骤见 [Windows 配置与运行指南](windows.md)。
 - **macOS 或 Linux 桌面用户**：下载对应的 `macos-arm64` 或 `linux-x64` 免安装包，包内带 Node.js、
   后端、预构建 UI 和 trace processor；平台要求见 [平台兼容与验证边界](../reference/platform-compatibility.md)。
@@ -80,9 +80,9 @@ Docker image 已包含固定 trace processor 和提交版 UI；不需要宿主�
 
 步骤 1：打开 `http://localhost:10000`。
 
-步骤 2：加载 Perfetto trace。
+步骤 2：如果还没有配置模型，在首页左侧 **Settings → 模型提供商** 添加、保存、测试并激活 Provider。无需先导入 Trace。
 
-步骤 3：打开 AI Assistant。
+步骤 3：加载 Perfetto Trace，打开时间线的 AI Assistant。
 
 步骤 4：输入问题，例如 `分析滑动卡顿`。
 
