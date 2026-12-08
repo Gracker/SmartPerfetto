@@ -97,9 +97,22 @@ test('npm, Docker, and portable ship the same tracked backend/data runtime asset
 
 test('Pi default runtime ships exact aligned required dependencies and a real integration gate', () => {
   const backendPackage = JSON.parse(readFileSync(join(root, 'backend/package.json'), 'utf8'));
+  const backendLock = JSON.parse(readFileSync(join(root, 'backend/package-lock.json'), 'utf8'));
+  const piPackages = [
+    '@earendil-works/pi-agent-core',
+    '@earendil-works/pi-ai',
+    '@earendil-works/pi-coding-agent',
+  ];
+  const coreVersion = backendPackage.dependencies[piPackages[0]];
+  assert.match(coreVersion, /^\d+\.\d+\.\d+$/, 'Pi uses an exact stable version');
   // Pi is the default runtime: a failed install must fail loudly, never be skipped as optional.
-  for (const name of ['@earendil-works/pi-agent-core', '@earendil-works/pi-ai']) {
-    assert.equal(backendPackage.dependencies[name], '1.5.0');
+  for (const name of piPackages) {
+    assert.equal(backendPackage.dependencies[name], coreVersion, `${name} must match the core pin`);
+    assert.equal(
+      backendLock.packages[`node_modules/${name}`]?.version,
+      coreVersion,
+      `${name} must resolve to the pinned version`,
+    );
     assert.equal(backendPackage.optionalDependencies?.[name], undefined);
   }
   assert.match(backendPackage.scripts['test:architecture'], /test:pi-provider-runtime/);

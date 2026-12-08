@@ -13,7 +13,17 @@ Detailed commit-level history is available via `git log`.
 
 ## [Unreleased]
 
+## [1.21.1] - 2026-12-09
+
+### Security
+
+- Update the aligned Pi SDK packages and their process-launch dependencies to pick up upstream Windows security fixes. Refresh the locked upload, request validation, MCP, and WebSocket dependencies addressed by the production advisory audit.
+
+This release includes the Provider setup, conversation, and memory changes listed under 1.21.0.
+
 ## [1.21.0] - 2026-12-09
+
+Superseded during packaging. The source tag is retained. Use 1.21.1 for distributed builds.
 
 ### Added
 
@@ -1295,7 +1305,8 @@ Superseded during release verification. Use 1.20.3 for distributed builds.
 - HTML report generation and CSV / JSON export.
 - AGPL v3.0 licensing throughout.
 
-[Unreleased]: https://github.com/Gracker/SmartPerfetto/compare/v1.21.0...HEAD
+[Unreleased]: https://github.com/Gracker/SmartPerfetto/compare/v1.21.1...HEAD
+[1.21.1]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.3...v1.21.1
 [1.21.0]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.3...v1.21.0
 [1.20.3]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.1...v1.20.3
 [1.20.2]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.1...v1.20.2

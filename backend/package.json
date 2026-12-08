@@ -1,6 +1,6 @@
 {
   "name": "@gracker/smartperfetto",
-  "version": "1.21.0",
+  "version": "1.21.1",
   "description": "SmartPerfetto CLI and backend runtime",
   "repository": {
     "type": "git",
@@ -185,9 +185,9 @@
     "@anthropic-ai/vertex-sdk": "^0.22.0",
     "@aws-sdk/credential-provider-ini": "^3.973.27",
     "@aws-sdk/credential-provider-node": "^3.972.94",
-    "@earendil-works/pi-agent-core": "1.5.0",
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-coding-agent": "1.5.0",
+    "@earendil-works/pi-agent-core": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
     "@openai/agents": "^0.13.0",
     "@types/better-sqlite3": "^7.6.13",
     "better-sqlite3": "12.11.1",
