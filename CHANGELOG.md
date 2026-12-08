@@ -13,9 +13,24 @@ Detailed commit-level history is available via `git log`.
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-09
+
+### Added
+
+- Authorized workspace curators can withdraw individual learned patterns or reset prior workspace learning. A withdrawal remains in effect across recall, stale runs, and supported knowledge snapshot restores. Scope-wide withdrawal preserves manually maintained project records and product-curated notes.
+- Maintainers can prepare isolated trace fixtures, diagnose training prerequisites, and compare memory policies with frozen inputs and recorded exposure. These tools run from a full source checkout. The comparison harness does not establish an accuracy gain on its own.
+
+### Changed
+
+- The AI Assistant offers starter questions that populate the composer for editing and explains when to use quick, smart, or full analysis. When resuming a conversation, the composer shows whether the next message can use the earlier trace.
+- The opt-in Perfetto Chat experiment shows query names and native result row counts, including queries with no matching rows. It can look up the pinned SQL definition to explain what a result measures. The experiment remains off by default and requires a trusted, single-user macOS arm64 source checkout.
+- Preserve the current memory withdrawal journal and authority markers alongside persisted data when restoring a workspace. Legacy file-backed ProjectMemory is no longer readable or writable from nondefault tenants or workspaces. There is no automatic historical backfill.
+
 ### Fixed
 
 - Open Providers from the home page sidebar or AI Conversation before loading a trace. The same Provider Manager handles saving, testing, and activating a profile.
+- Keep drafts editable while a prior conversation resumes, avoid duplicate submissions during recovery, and indicate when a displayed answer ended before completion.
+- Keep Perfetto Chat's trace attachment and time context tied to the current turn, retain bounded measurements from native queries and workflows, and distinguish an empty result from a failed or unauthorized query.
 
 ## [1.20.3] - 2026-11-27
 
@@ -1280,7 +1295,8 @@ Superseded during release verification. Use 1.20.3 for distributed builds.
 - HTML report generation and CSV / JSON export.
 - AGPL v3.0 licensing throughout.
 
-[Unreleased]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.3...HEAD
+[Unreleased]: https://github.com/Gracker/SmartPerfetto/compare/v1.21.0...HEAD
+[1.21.0]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.3...v1.21.0
 [1.20.3]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.1...v1.20.3
 [1.20.2]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.1...v1.20.2
 [1.20.1]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.0...v1.20.1
