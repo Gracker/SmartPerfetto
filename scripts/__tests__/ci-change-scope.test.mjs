@@ -30,7 +30,7 @@ test('native dependencies and launchers retain hosted platform coverage', () => 
   }
   for (const file of ['Dockerfile', 'rust/flamegraph-analyzer/src/main.rs', 'frontend/v1/frontend_bundle.js',
     'backend/public/assistant-shell/app.js', 'backend/scripts/copy-runtime-assets.cjs',
-    'scripts/trace-processor-pin.env', 'backend/package-lock.json']) {
+    'scripts/trace-processor-pin.env', 'scripts/frontend-build-version.cjs', 'backend/package-lock.json']) {
     assert.equal(classifyChangedPaths([file]).docker, true, file);
   }
   assert.equal(classifyChangedPaths(['rust/flamegraph-analyzer/Cargo.lock']).rust, true);

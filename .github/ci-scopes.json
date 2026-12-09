@@ -57,6 +57,7 @@
     "docs/rendering_pipelines/**",
     "scripts/*pin.env",
     "scripts/check-frontend-prebuild.cjs",
+    "scripts/frontend-build-version.cjs",
     "scripts/frontend-static-assets.json",
     ".github/workflows/**",
     ".github/ci-scopes.json",

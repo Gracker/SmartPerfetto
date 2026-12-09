@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
+import {basename, join, resolve} from 'node:path';
 import test from 'node:test';
 import {load as loadYaml} from 'js-yaml';
 
@@ -25,6 +26,24 @@ test('Docker carries static backend surfaces and no removed OpenCode executable'
   assert.match(dockerfile, /COPY backend\/knowledge \.\/backend\/knowledge/);
   assert.doesNotMatch(dockerfile, /knowledge-pack/);
   assert.doesNotMatch(dockerfile, /opencode/i);
+});
+
+test('Docker prebuild check runs with only the scripts copied into its stage', (t) => {
+  const stage = mkdtempSync(join(tmpdir(), 'smartperfetto-docker-prebuild-'));
+  t.after(() => rmSync(stage, {recursive: true, force: true}));
+  const dockerfile = readFileSync(join(root, 'Dockerfile'), 'utf8');
+  const block = dockerfile.split(' AS frontend-prebuild-check')[1].split('\nFROM ')[0];
+  const scripts = join(stage, 'scripts');
+  mkdirSync(scripts);
+  for (const [, sources] of block.matchAll(/^COPY (.+) \.\/scripts\/$/gm)) {
+    for (const src of sources.split(/\s+/)) copyFileSync(join(root, src), join(scripts, basename(src)));
+  }
+  const result = spawnSync(process.execPath, [join(scripts, 'check-frontend-prebuild.cjs')], {
+    cwd: stage,
+    env: {...process.env, SMARTPERFETTO_PREBUILD_CHECK_DIR: join(root, 'frontend')},
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test('npm and portable artifacts verify the same backend runtime surfaces', () => {
