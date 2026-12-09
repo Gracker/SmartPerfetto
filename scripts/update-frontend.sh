@@ -107,15 +107,9 @@ is_usable_runtime_bundle() {
   return 0
 }
 
-# Find the versioned dist directory
-VERSION_DIR=$(find "$DIST_DIR" -maxdepth 1 -type d -name 'v*' -print 2>/dev/null | sort -V | tail -n 1 || true)
-if [ -z "$VERSION_DIR" ]; then
-  echo "ERROR: No compiled frontend found at $DIST_DIR"
-  echo "       Run ./scripts/start-dev.sh first to build the frontend."
-  exit 1
-fi
-
-VERSION=$(basename "$VERSION_DIR")
+# Multiple builds can share this dist directory. Commit hashes have no sort order.
+VERSION=$(node "$PROJECT_ROOT/scripts/frontend-build-version.cjs" "$DIST_DIR/index.html")
+VERSION_DIR="$DIST_DIR/$VERSION"
 echo "Found compiled frontend: $VERSION"
 
 # Reject an incomplete quick/incremental build before touching the committed

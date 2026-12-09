@@ -862,7 +862,7 @@
     ]
   },
   "sql_sources": {
-    "runtime_revision": "6327533d577b18931bedc48a5d1f83cacfa4e9d9",
+    "runtime_revision": "29152f8a351a694abdb6c67cda65084d319b808a",
     "skills": [
       {
         "target": "android_app_background_power_state",
@@ -1315,7 +1315,7 @@
           },
           {
             "id": "top_retained_classes",
-            "sha256": "da8315239fab29d0a16b19e64255e20d7cdfde9844831cc36a0ed39cbe74e081",
+            "sha256": "0aec52c5e62a371dbb430a9bf55f18468db19e09f934fa28ccdfb40a9ab8f151",
             "required_columns": [
               "process_name",
               "graph_sample_ts",
@@ -5597,7 +5597,7 @@
         "steps": [
           {
             "id": "root",
-            "sha256": "0da7d5e3a0fd13e1d6bb1d777b900b43e3842d0cbab6580c27639e321ddf8f52",
+            "sha256": "1f247005faebbf6af7532e57589c746254dd369a368e459ea24be128f4060549",
             "required_columns": [
               "startup_id",
               "upid",
@@ -5615,6 +5615,9 @@
               "original_type",
               "stdlib_platform_marker",
               "classification_basis",
+              "bind_application_dur_ms",
+              "activity_start_dur_ms",
+              "activity_resume_dur_ms",
               "bind_app_start_ts",
               "bind_app_end_ts",
               "process_start_ts",

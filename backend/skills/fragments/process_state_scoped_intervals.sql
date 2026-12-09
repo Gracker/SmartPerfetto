@@ -4,7 +4,8 @@
 
 -- Framework process-state intervals (android.process_state, trace processors
 -- after v58.2) for the requested process. Reads the private stdlib table
--- _android_process_state_intervals from the pinned v59.1 runtime. NONEXISTENT
+-- _android_process_state_intervals after the Skill probes its columns. The
+-- public view omits rank, package and lifecycle details used here. NONEXISTENT
 -- and EXITED stay visible as lifecycle markers, but callers must exclude both
 -- from alive time. An open interval (dur = -1) runs to trace end. The renamed
 -- state_change_reason keeps the product's reason column; exit_reason is a

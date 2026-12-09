@@ -1,0 +1,154 @@
+{
+  "skills": [
+    {
+      "name": "perfetto",
+      "description": "Analyze a Perfetto trace to debug performance problems: slow app startup, jank and dropped frames, ANRs, high CPU, battery drain, memory growth, low-memory kills, Java/native heap leaks, GPU utilisation, scheduling latency. Includes guided workflows for Android memory and GPU analysis.",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 2830
+        },
+        {
+          "path": "infra-references/querying.md",
+          "bytes": 5384
+        },
+        {
+          "path": "workflows/android_memory/heap_dump.md",
+          "bytes": 12205
+        },
+        {
+          "path": "workflows/android_memory/heap_dump_caching_optimizer.md",
+          "bytes": 7836
+        },
+        {
+          "path": "workflows/android_memory/java_allocation_profile.md",
+          "bytes": 7422
+        },
+        {
+          "path": "workflows/android_memory/native_heap.md",
+          "bytes": 7585
+        },
+        {
+          "path": "workflows/android_memory/scripts/query_heap_references.sql",
+          "bytes": 1381
+        },
+        {
+          "path": "workflows/android_memory/scripts/query_most_repeated_objects.sql",
+          "bytes": 1049
+        },
+        {
+          "path": "workflows/android_memory/scripts/query_size_frequencies.sql",
+          "bytes": 877
+        },
+        {
+          "path": "workflows/android_memory/scripts/triage_java_allocation.sql",
+          "bytes": 2240
+        },
+        {
+          "path": "workflows/android_memory/scripts/triage_leaked_activities.sql",
+          "bytes": 5959
+        },
+        {
+          "path": "workflows/android_memory/scripts/triage_native_heap.sql",
+          "bytes": 2041
+        },
+        {
+          "path": "workflows/android_memory/scripts/triage_retention_hotspots.sql",
+          "bytes": 5872
+        },
+        {
+          "path": "workflows/android_memory/system_trace_memory.md",
+          "bytes": 21988
+        },
+        {
+          "path": "workflows/gpu/compute/compute_workload_analysis.md",
+          "bytes": 2246
+        },
+        {
+          "path": "workflows/gpu/compute/kernel_analysis.md",
+          "bytes": 4567
+        },
+        {
+          "path": "workflows/gpu/compute/launch_statistics.md",
+          "bytes": 2482
+        },
+        {
+          "path": "workflows/gpu/compute/nvidia/compute_workload_analysis.md",
+          "bytes": 1992
+        },
+        {
+          "path": "workflows/gpu/compute/nvidia/occupancy.md",
+          "bytes": 1671
+        },
+        {
+          "path": "workflows/gpu/compute/nvidia/scripts/compute_workload_analysis.sql",
+          "bytes": 3800
+        },
+        {
+          "path": "workflows/gpu/compute/nvidia/scripts/occupancy.sql",
+          "bytes": 5493
+        },
+        {
+          "path": "workflows/gpu/compute/nvidia/scripts/speed_of_light.sql",
+          "bytes": 4003
+        },
+        {
+          "path": "workflows/gpu/compute/nvidia/speed_of_light.md",
+          "bytes": 1674
+        },
+        {
+          "path": "workflows/gpu/compute/occupancy.md",
+          "bytes": 3037
+        },
+        {
+          "path": "workflows/gpu/compute/scripts/kernels_summary.sql",
+          "bytes": 2307
+        },
+        {
+          "path": "workflows/gpu/compute/scripts/launch_statistics.sql",
+          "bytes": 2658
+        },
+        {
+          "path": "workflows/gpu/compute/speed_of_light.md",
+          "bytes": 2848
+        },
+        {
+          "path": "workflows/gpu/frequency_residency.md",
+          "bytes": 10841
+        },
+        {
+          "path": "workflows/gpu/gpu_info.md",
+          "bytes": 3109
+        },
+        {
+          "path": "workflows/gpu/scripts/gpu_dvfs_ramp.sql",
+          "bytes": 3928
+        },
+        {
+          "path": "workflows/gpu/scripts/gpu_frequency_residency.sql",
+          "bytes": 4140
+        },
+        {
+          "path": "workflows/gpu/scripts/gpu_idle_gaps.sql",
+          "bytes": 1326
+        },
+        {
+          "path": "workflows/gpu/scripts/gpu_info.sql",
+          "bytes": 2243
+        },
+        {
+          "path": "workflows/gpu/scripts/gpu_sustained_throttle.sql",
+          "bytes": 4715
+        },
+        {
+          "path": "workflows/gpu/scripts/gpu_timeline_decomposition.sql",
+          "bytes": 2362
+        },
+        {
+          "path": "workflows/gpu/timeline_occupancy.md",
+          "bytes": 6157
+        }
+      ]
+    }
+  ]
+}

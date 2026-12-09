@@ -321,7 +321,8 @@ steps:
         ROUND(classes.cumulative_size / 1048576.0, 2) AS cumulative_size_mb,
         ROUND(100.0 * classes.cumulative_size / NULLIF(z.reachable_heap_size, 0), 2) AS retained_pct_of_sample,
         CASE
-          WHEN classes.root_type IN ('ROOT_JAVA_FRAME', 'ROOT_JNI_GLOBAL') AND classes.cumulative_size > 1048576 THEN 'root_retainer'
+          -- ART hprof on v59.1 uses JAVA_FRAME/JNI_GLOBAL. Keep the imported label in root_type.
+          WHEN classes.root_type IN ('JAVA_FRAME', 'ROOT_JAVA_FRAME', 'JNI_GLOBAL', 'ROOT_JNI_GLOBAL') AND classes.cumulative_size > 1048576 THEN 'root_retainer'
           WHEN classes.name GLOB '*Activity*' AND classes.self_count > 1 THEN 'activity_instances'
           WHEN classes.name GLOB '*Fragment*' AND classes.self_count > 5 THEN 'fragment_instances'
           WHEN classes.cumulative_size > z.reachable_heap_size * 0.2 THEN 'dominant_retainer'

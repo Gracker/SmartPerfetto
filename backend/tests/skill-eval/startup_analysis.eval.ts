@@ -28,12 +28,20 @@ describeWithTrace('startup_analysis skill', TRACE_FILE, () => {
   describe('L1: Overview Layer', () => {
     describe('get_startups step', () => {
       it('should return startup events list', async () => {
-        const result = await evaluator.executeStep('get_startups', { package: '' });
+        const [result] = await evaluator.executeStepSequence(['get_startups'], { package: '' });
 
         expect(result.success).toBe(true);
         expect(Array.isArray(result.data)).toBe(true);
         // app_start_heavy.pftrace contains known startup events; empty means evaluator/data extraction regressed.
         expect(result.data.length).toBeGreaterThan(0);
+
+        // On this capture bindApplication starts before launch 2. It explains
+        // the overlap-based classification but is absent from the phase totals.
+        expect(result.data.find(row => row.startup_id === 2)).toMatchObject({
+          bind_application_dur_ms: null,
+          activity_start_dur_ms: 832.190208,
+          activity_resume_dur_ms: 6.795417,
+        });
 
         if (result.data.length > 0) {
           const s = result.data[0];

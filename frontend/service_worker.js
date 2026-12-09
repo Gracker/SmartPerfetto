@@ -79,9 +79,10 @@
 	function shouldHandleHttpRequest(req) {
 		if (req.cache === "only-if-cached" && req.mode !== "same-origin") return false;
 		const url = new URL(req.url);
+		if (url.origin !== self.location.origin) return false;
 		if (url.pathname === "/live_reload") return false;
-		if (url.pathname.startsWith(OPEN_TRACE_PREFIX)) return true;
-		return req.method === "GET" && url.origin === self.location.origin;
+		if (url.pathname.startsWith(OPEN_TRACE_PREFIX)) return req.method === "POST" || req.method === "GET";
+		return req.method === "GET";
 	}
 	async function handleHttpRequest(req) {
 		if (!shouldHandleHttpRequest(req)) throw new Error(LOG_TAG + `${req.url} shouldn't have been handled`);
@@ -112,22 +113,31 @@
 		if (req.method === "POST") {
 			const formData = await req.formData();
 			const qsParams = new URLSearchParams();
+			let hasTrace = false;
 			formData.forEach((value, key) => {
 				if (key === "trace") {
 					if (value instanceof File) {
 						postedFiles.set(fileKey, value);
-						qsParams.set("url", req.url);
+						hasTrace = true;
 					}
 					return;
 				}
+				if (key === "url") return;
 				qsParams.set(key, `${value}`);
 			});
+			if (hasTrace) qsParams.set("url", req.url);
 			return Response.redirect(`${url.protocol}//${url.host}/#!/?${qsParams}`);
 		}
+		if (req.mode === "navigate" || req.destination !== "") return new Response("Forbidden", { status: 403 });
 		const file = postedFiles.get(fileKey);
 		if (file !== void 0) {
 			postedFiles.delete(fileKey);
-			return new Response(file);
+			return new Response(file, { headers: {
+				"Content-Type": "application/octet-stream",
+				"X-Content-Type-Options": "nosniff",
+				"Content-Disposition": "attachment",
+				"Content-Security-Policy": "default-src 'none'; sandbox"
+			} });
 		}
 		return Response.error();
 	}
@@ -191,4 +201,4 @@
 })();
 
 //# sourceMappingURL=service_worker.js.map
-;(self.__SOURCEMAPS=self.__SOURCEMAPS||{})['service_worker.js']={"version":3,"sources":["../../src/service_worker/service_worker.ts"],"mappings":";;;;AA6CA;AACA;AACA;AAIA;AAIA;AAGA;AAGA;AACE;AACA;AACA;AACF;AAEA;AACE;AACF;AAEA;AACE;AAGF;AAOA;AACE;AAGA;AAKA;AAKA;AAKA;AACU;AAAgB;AAA0C;AAMpE;AAWA;AAKA;AACU;AAAgB;AAAmC;AAG7D;AACF;AAaA;AACE;AAGE;AACA;AACE;AACF;AAGA;AAMA;AACE;AAKF;AASA;AACA;AAKA;AASA;AACF;AACA;AACF;AAEA;AACE;AACA;AAIE;AACF;AACA;AACF;AAEA;AAEE;AACA;AACE;AAGA;AAEI;AACA;AACF;AAEF;AACF;AAIA;AACE;AACA;AACF;AAEA;AACF;AAGA;AAIE;AAIA;AACA;AACA;AAEA;AACF;AAEA;AACE;AAeA;AACA;AACA;AAEI;AAEA;AACF;AACE;AAEF;AACK;AAGL;AACA;AACF;AAIA;AACA;AACE;AACA;AACF;AAIA;AACA;AACF;AAsBA;AACE;AACA;AACA;AACA;AACE;AACA;AAIA;AACE;AACE;AACE;AACA;AACF;AACA;AACF;AACA;AACF;AACA;AACF;AAGA;AACA;AACE;AACA;AACF;AAGA;AACF;AAEA;AACE;AACA;AACE;AACA;AAEA;AACA;AACA;AAIA;AACA;AAKA;AAAmC;AAAiB;AAAmB;AAEvE;AAIE;AACE;AACA;AACA;AACF;AACA;AACF;AACA;AACA;AACF;AACE;AACA;AACA;AACF;AACF;AAEA;AACE;AACE;AACF;AACF;AAEA;AACE;AACE;AACF;AACF;AAEA;AACE;AACA;AACE;AACE;AACF;AACA;AACE;AACA;AAGE;AAGJ;AAAY;AAAuB;AAAkC;AACvE;AACF","file":"service_worker.js"};
+;(self.__SOURCEMAPS=self.__SOURCEMAPS||{})['service_worker.js']={"version":3,"sources":["../../src/service_worker/service_worker.ts"],"mappings":";;;;AA6CA;AACA;AACA;AAIA;AAIA;AAGA;AAGA;AACE;AACA;AACA;AACF;AAEA;AACE;AACF;AAEA;AACE;AAGF;AAOA;AACE;AAGA;AAKA;AAKA;AAKA;AACU;AAAgB;AAA0C;AAMpE;AAWA;AAKA;AACU;AAAgB;AAAmC;AAG7D;AACF;AAaA;AACE;AAGE;AACA;AACE;AACF;AAGA;AAMA;AACE;AAKF;AASA;AACA;AAKA;AASA;AACF;AACA;AACF;AAEA;AACE;AACA;AAIE;AACF;AACA;AACF;AAEA;AAEE;AACA;AACE;AAGA;AAEI;AACA;AACF;AAEF;AACF;AAIA;AACE;AACA;AACF;AAEA;AACF;AAGA;AAIE;AAIA;AACA;AACA;AACA;AAIA;AACF;AAEA;AACE;AAeA;AACA;AACA;AAEI;AAEA;AACF;AACE;AAEF;AACK;AAGL;AACA;AACF;AAIA;AACA;AACE;AACA;AACF;AAIA;AACA;AACF;AAsBA;AACE;AACA;AACA;AACA;AACE;AACA;AACA;AAIA;AACE;AACE;AACE;AACA;AACF;AACA;AACF;AAEA;AAGA;AACF;AACA;AAGA;AACF;AAKA;AAIA;AACA;AACE;AACA;AAEI;AACA;AACA;AACA;AACF;AAEJ;AAGA;AACF;AAEA;AACE;AACA;AACE;AACA;AAEA;AACA;AACA;AAIA;AACA;AAKA;AAAmC;AAAiB;AAAmB;AAEvE;AAIE;AACE;AACA;AACA;AACF;AACA;AACF;AACA;AACA;AACF;AACE;AACA;AACA;AACF;AACF;AAEA;AACE;AACE;AACF;AACF;AAEA;AACE;AACE;AACF;AACF;AAEA;AACE;AACA;AACE;AACE;AACF;AACA;AACE;AACA;AAGE;AAGJ;AAAY;AAAuB;AAAkC;AACvE;AACF","file":"service_worker.js"};

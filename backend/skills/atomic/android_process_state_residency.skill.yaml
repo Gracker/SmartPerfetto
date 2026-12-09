@@ -16,7 +16,8 @@
 # Runtime 边界：
 # - 解析器与 stdlib 模块只在 v58.2 之后的 trace processor 中存在；旧 runtime
 #   上 process_state_capability 报 runtime_lacks_process_state，其余步骤跳过。
-# - 读取的 `_android_process_state_intervals` 是 pinned v59.1 的 stdlib 私有表。
+# - 使用经过列探测的 stdlib 私有表 `_android_process_state_intervals`。公开视图
+#   android_process_state_intervals 未提供本 Skill 使用的 state_rank、包名和生命周期详情。
 #   dur < 0 视为开放到 trace 结束，EXITED/NONEXISTENT 不计入存活时间，
 #   只作为生命周期标记。启动元数据只随 NONEXISTENT、退出原因只随 EXITED
 #   展示，缺失值保留 NULL；state_change_reason 保持产品输出列名 reason。

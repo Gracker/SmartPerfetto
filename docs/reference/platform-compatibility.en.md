@@ -42,7 +42,23 @@ and Ubuntu 24.04 runners. Whether a given version has that evidence is decided
 by the smoke evidence of its GitHub release. Runner evidence is not manual
 acceptance of Windows 10/11 desktop behavior, SmartScreen, or Provider UI.
 
+## Perfetto Versions And Older Traces
+
+The [processor pin](../../scripts/trace-processor-pin.env) identifies the upstream revision shared by the UI/WASM, native Trace Processor and SQL reference. The public Perfetto Skill pins its official reference separately. The device or the [recording tool pin](../../scripts/perfetto-recording-tools-pin.env) determines recorder behavior. An analysis update leaves older traces intact and does not switch a device to the newer TraceBufferV2 default.
+
+Build SmartPerfetto from the `perfetto/` submodule commit recorded in the parent repository. The fork’s `main` can include newer Google source while the corresponding processors are still unavailable on some platforms.
+
+| Analysis | Interpretation and compatibility |
+|---|---|
+| Android startup phases | For the identified startup process, sum positive-duration main-thread slices starting in the startup window, separately for `bindApplication`, `activityStart` and `activityResume`. Older processors can use the same raw slices. An unobserved phase stays null. The sum cannot replace TTID or TTFD. |
+| CUJ frames | Newer `android.cujs` retains interactions that only submit SurfaceControl transactions. A `doFrame` without a `DrawFrame` can enter per-frame statistics when it matches the CUJ's vsync, time and actual FrameTimeline constraints. Only UI-thread blocking calls can be attributed to such a frame. Recompute both sides with the same processor before comparing frame counts or durations across versions. |
+| Process state | Use `android_process_state_intervals` for states and residency by UPID. State-change reasons and process start or exit metadata need a richer source. The Skill probes processor capabilities so an unavailable table is distinguishable from state data missing in the trace. |
+| Memory and frequency | An ART heap root can appear as `JNI_GLOBAL` or `ROOT_JNI_GLOBAL`. Device frequency from sys_stats may appear on an older `clock_frequency` track or a newer `linux_device_frequency` track. Match the observed root type and track source. A missing counter supplies no zero sample. |
+| Two traces and local files | Resolve the process and window within each trace session and check recorded signals before comparing memory. A single-trace UI session gains no access to a second trace or to recording. Keep SQL file access disabled and use the existing two-trace workflow without enabling `ATTACH DATABASE`. |
+
 ## Network Binding Boundary
+
+Local and self-hosted SmartPerfetto UIs leave Google Analytics and the default Google extension server disabled. User-added extensions continue to use their configured endpoints.
 
 Source Web binds both services to IPv4 loopback `127.0.0.1` by default. A
 maintainer can explicitly expose the source frontend with

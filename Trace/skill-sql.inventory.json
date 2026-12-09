@@ -763,7 +763,7 @@
     },
     "android_heap_graph_summary": {
       "source_file": "backend/skills/atomic/android_heap_graph_summary.skill.yaml",
-      "source_sha256": "de6251b10137d1d773f7eef2c440c14fbe12fc4312d3dee7872e20ec632eb0e8",
+      "source_sha256": "f5350626d3f1c9d6f557b8b28012f94a39bdc438f4068e29b6fe3190c8a73bb4",
       "type": "atomic",
       "execution": "steps",
       "declared_modules": [
@@ -869,7 +869,7 @@
           "id": "top_retained_classes",
           "at": "steps[4].sql",
           "top_level_index": 4,
-          "sha256": "da8315239fab29d0a16b19e64255e20d7cdfde9844831cc36a0ed39cbe74e081",
+          "sha256": "0aec52c5e62a371dbb430a9bf55f18468db19e09f934fa28ccdfb40a9ab8f151",
           "required_columns": [
             "process_name",
             "graph_sample_ts",
@@ -1136,7 +1136,7 @@
     },
     "android_process_state_residency": {
       "source_file": "backend/skills/atomic/android_process_state_residency.skill.yaml",
-      "source_sha256": "226abdc8bd617a35c5005014a5020538455aa88290a2d96fa911645bbb2387b1",
+      "source_sha256": "fc2ade57e258c7a73f1bf2b9db64bfde546a14c1da8e18acddbfac65603bb8a3",
       "type": "atomic",
       "execution": "steps",
       "declared_modules": [
@@ -18333,7 +18333,7 @@
     },
     "startup_analysis": {
       "source_file": "backend/skills/composite/startup_analysis.skill.yaml",
-      "source_sha256": "fbb6a5c9ba8f80708711920c0134c884175668348635915fa66f38d462d44d93",
+      "source_sha256": "f1db20fbe92a630f049e094ce31ac82e2bd6959658a1fd2350cdff6eff9f37c8",
       "type": "composite",
       "execution": "steps",
       "declared_modules": [
@@ -18967,7 +18967,7 @@
     },
     "startup_events_in_range": {
       "source_file": "backend/skills/atomic/startup_events_in_range.skill.yaml",
-      "source_sha256": "84b7f55d58f5678da0404e8beb352a6d2fef99d23643891c09f5cc09abbf735d",
+      "source_sha256": "d18b40a771126f6f1c763132777176b3b2ed839052dba01b332888d3383756b3",
       "type": "atomic",
       "execution": "root",
       "declared_modules": [
@@ -18982,7 +18982,7 @@
           "id": "root",
           "at": "sql",
           "top_level_index": null,
-          "sha256": "0da7d5e3a0fd13e1d6bb1d777b900b43e3842d0cbab6580c27639e321ddf8f52",
+          "sha256": "1f247005faebbf6af7532e57589c746254dd369a368e459ea24be128f4060549",
           "required_columns": [
             "startup_id",
             "upid",
@@ -19000,6 +19000,9 @@
             "original_type",
             "stdlib_platform_marker",
             "classification_basis",
+            "bind_application_dur_ms",
+            "activity_start_dur_ms",
+            "activity_resume_dur_ms",
             "bind_app_start_ts",
             "bind_app_end_ts",
             "process_start_ts",

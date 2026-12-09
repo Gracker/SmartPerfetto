@@ -1,20 +1,20 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-24T06:02:33.994Z",
-  "generatedFrom": "6327533d577b18931bedc48a5d1f83cacfa4e9d9",
-  "sourceDocs": "git:6327533d577b18931bedc48a5d1f83cacfa4e9d9:src/trace_processor/perfetto_sql/stdlib",
+  "generatedAt": "2026-12-09T15:53:07.738Z",
+  "generatedFrom": "29152f8a351a694abdb6c67cda65084d319b808a",
+  "sourceDocs": "git:29152f8a351a694abdb6c67cda65084d319b808a:src/trace_processor/perfetto_sql/stdlib",
   "sourceDocsMode": "runtime-revision-source-generator",
   "pfsqlLineage": {
     "status": "unavailable"
   },
   "stats": {
     "moduleCount": 273,
-    "entryCount": 489,
+    "entryCount": 490,
     "byType": {
       "function": 72,
       "table": 210,
       "table_function": 31,
-      "view": 155,
+      "view": 156,
       "macro": 21
     }
   },
@@ -622,7 +622,7 @@
       "includes": [
         "android.critical_blocking_calls",
         "android.cujs.base",
-        "android.frames.timeline",
+        "android.cujs.boundaries",
         "android.render_thread"
       ],
       "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/cujs/sysui_cujs.sql",
@@ -638,11 +638,15 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
+        "android.cujs.threads",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -797,12 +801,16 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
         "android.cujs.sysui_cujs",
+        "android.cujs.threads",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -835,13 +843,17 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
         "android.cujs.sysui_cujs",
+        "android.cujs.threads",
         "android.frame_blocking_calls.blocking_calls_aggregation",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -1925,7 +1937,9 @@
       "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/process_state.sql",
       "missingIncludes": [],
       "errors": [],
-      "symbols": [],
+      "symbols": [
+        "android_process_state_intervals"
+      ],
       "transitiveIncludes": [
         "android.process_metadata",
         "android.user_list",
@@ -8760,7 +8774,7 @@
       "moduleIncludes": [
         "android.critical_blocking_calls",
         "android.cujs.base",
-        "android.frames.timeline",
+        "android.cujs.boundaries",
         "android.render_thread"
       ],
       "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/cujs/sysui_cujs.sql",
@@ -8831,11 +8845,15 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
+        "android.cujs.threads",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -8942,12 +8960,16 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
         "android.cujs.sysui_cujs",
+        "android.cujs.threads",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -9058,13 +9080,17 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
         "android.cujs.sysui_cujs",
+        "android.cujs.threads",
         "android.frame_blocking_calls.blocking_calls_aggregation",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -9144,13 +9170,17 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
         "android.cujs.sysui_cujs",
+        "android.cujs.threads",
         "android.frame_blocking_calls.blocking_calls_aggregation",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -9169,7 +9199,7 @@
       "module": "android.frame_blocking_calls.blocking_calls_aggregation",
       "package": "android",
       "description": "Extended frame boundaries for distinct frames within completed jank CUJs",
-      "fullDescription": "Extended frame boundaries for distinct frames within completed jank CUJs. Each frame starts at the actual frame start timestamp and extends until the earliest of the next actual frame start or the next `Choreographer#doFrame` start in the CUJ, falling back to the actual frame end on the final frame.",
+      "fullDescription": "Extended frame boundaries for distinct frames within completed jank CUJs. A frame is a `Choreographer#doFrame` on the CUJ's UI thread that has an actual frame timeline slice, including frames that RenderThread did not draw (e.g. WM Shell animations that only apply SurfaceControl transactions). `Choreographer#doFrame` callbacks without an actual frame timeline slice are not frames here. Each frame starts at the actual frame start timestamp and extends until the earliest of the next actual frame start or the next `Choreographer#doFrame` start in the CUJ, falling back to the actual frame end on the final frame.",
       "visibility": "public",
       "tags": [
         "android",
@@ -9226,7 +9256,7 @@
         {
           "name": "render_thread_utid",
           "type": "JOINID(thread.id)",
-          "description": "RenderThread utid.",
+          "description": "RenderThread utid. NULL if the frame has no RenderThread `DrawFrame` slice.",
           "table": "thread",
           "column": "id"
         },
@@ -9250,12 +9280,16 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
         "android.cujs.sysui_cujs",
+        "android.cujs.threads",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -12816,7 +12850,7 @@
       "moduleIncludes": [
         "android.critical_blocking_calls",
         "android.cujs.base",
-        "android.frames.timeline",
+        "android.cujs.boundaries",
         "android.render_thread"
       ],
       "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/cujs/sysui_cujs.sql",
@@ -12863,12 +12897,12 @@
         {
           "name": "ts",
           "type": "TIMESTAMP",
-          "description": "Start timestamp of the CUJ. Start of the CUJ as defined by the start of the first overlapping expected frame."
+          "description": "Start timestamp of the CUJ. For jank CUJs, see `android_sysui_jank_cujs.ts`. For latency CUJs, the CUJ slice start."
         },
         {
           "name": "ts_end",
           "type": "TIMESTAMP",
-          "description": "End timestamp of the CUJ. Calculated as the end timestamp of the last actual frame overlapping with the CUJ."
+          "description": "End timestamp of the CUJ. For jank CUJs, see `android_sysui_jank_cujs.ts_end`. For latency CUJs, the CUJ slice end."
         },
         {
           "name": "dur",
@@ -12912,11 +12946,15 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
+        "android.cujs.threads",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -15876,6 +15914,71 @@
       ]
     },
     {
+      "id": "stdlib.android.process_state.android_process_state_intervals",
+      "name": "android_process_state_intervals",
+      "type": "view",
+      "category": "android",
+      "subcategory": "process_state",
+      "module": "android.process_state",
+      "package": "android",
+      "description": "Intervals of Android framework process states: one per stretch of time a process spent in a state, with consecutive reports of the same state merged",
+      "fullDescription": "Intervals of Android framework process states: one per stretch of time a process spent in a state, with consecutive reports of the same state merged. States are the ProcessStateEnum names without the PROCESS_STATE_ prefix (e.g. TOP, CACHED_EMPTY), or the numeric value when the name is unknown. NONEXISTENT covers the time before the first state of a process started during the trace, and the synthetic EXITED the time after its death.",
+      "visibility": "public",
+      "tags": [],
+      "include": "INCLUDE PERFETTO MODULE android.process_state;",
+      "moduleIncludes": [
+        "android.process_metadata",
+        "intervals.overlap"
+      ],
+      "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/process_state.sql",
+      "columns": [
+        {
+          "name": "id",
+          "type": "ID",
+          "description": "Unique id of the interval."
+        },
+        {
+          "name": "ts",
+          "type": "TIMESTAMP",
+          "description": "When the process entered the state. When unknown for the first interval, starts at the process start, or at the trace start if earlier."
+        },
+        {
+          "name": "dur",
+          "type": "DURATION",
+          "description": "Time spent in the state, or -1 if the process was still in it at the end of the trace."
+        },
+        {
+          "name": "upid",
+          "type": "JOINID(process.id)",
+          "description": "Upid of the process.",
+          "table": "process",
+          "column": "id"
+        },
+        {
+          "name": "pid",
+          "type": "LONG",
+          "description": "Pid of the process."
+        },
+        {
+          "name": "process_name",
+          "type": "STRING",
+          "description": "Name of the process."
+        },
+        {
+          "name": "state",
+          "type": "STRING",
+          "description": "Framework process state."
+        }
+      ],
+      "transitiveIncludes": [
+        "android.process_metadata",
+        "android.user_list",
+        "intervals.intersect",
+        "intervals.overlap",
+        "std.metasql.unparenthesize"
+      ]
+    },
+    {
       "id": "stdlib.android.process_uid_state.android_process_uid_state",
       "name": "android_process_uid_state",
       "type": "view",
@@ -17516,7 +17619,7 @@
       "moduleIncludes": [
         "android.critical_blocking_calls",
         "android.cujs.base",
-        "android.frames.timeline",
+        "android.cujs.boundaries",
         "android.render_thread"
       ],
       "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/cujs/sysui_cujs.sql",
@@ -17558,12 +17661,12 @@
         {
           "name": "ts",
           "type": "TIMESTAMP",
-          "description": "Start timestamp of the CUJ. Start of the CUJ as defined by the start of the first overlapping expected frame."
+          "description": "Start timestamp of the CUJ. Start of the first Choreographer#doFrame in the CUJ, moved back to the start of its expected frame when available. Falls back to the CUJ slice start if the CUJ has no Choreographer#doFrame."
         },
         {
           "name": "ts_end",
           "type": "TIMESTAMP",
-          "description": "End timestamp of the CUJ. Calculated as the end timestamp of the last actual frame overlapping with the CUJ."
+          "description": "End timestamp of the CUJ. End of the last Choreographer#doFrame in the CUJ. Falls back to the CUJ slice end if the CUJ has no Choreographer#doFrame."
         },
         {
           "name": "dur",
@@ -17602,11 +17705,15 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
+        "android.cujs.threads",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -17634,7 +17741,7 @@
       "moduleIncludes": [
         "android.critical_blocking_calls",
         "android.cujs.base",
-        "android.frames.timeline",
+        "android.cujs.boundaries",
         "android.render_thread"
       ],
       "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/cujs/sysui_cujs.sql",
@@ -17698,11 +17805,15 @@
         "android.binder",
         "android.critical_blocking_calls",
         "android.cujs.base",
+        "android.cujs.boundaries",
+        "android.cujs.relevant_slices",
+        "android.cujs.threads",
         "android.frames.timeline",
         "android.frames.timeline_maxsdk28",
         "android.process_metadata",
         "android.render_thread",
         "android.slices",
+        "android.surfaceflinger",
         "android.suspend",
         "android.user_list",
         "graphs.search",
@@ -18215,6 +18326,11 @@
           "name": "has_invalid_elapsed_ts",
           "type": "BOOL",
           "description": "Indicates whether snapshot was recorded without elapsed timestamp"
+        },
+        {
+          "name": "sequence_id",
+          "type": "LONG",
+          "description": "Sequence id of the trace packet"
         }
       ],
       "transitiveIncludes": []
@@ -32502,7 +32618,7 @@
       "module": "prelude.after_eof.views",
       "package": "prelude",
       "description": "Per-VMA memory mapping stats",
-      "fullDescription": "Per-VMA memory mapping stats.",
+      "fullDescription": "Per-VMA memory mapping stats. Metric columns are NULL when not recorded in the trace.",
       "visibility": "public",
       "tags": [
         "trace"
@@ -37680,6 +37796,13 @@
           "description": "Unique process id."
         },
         {
+          "name": "utid",
+          "type": "JOINID(thread.id)",
+          "description": "Unique thread id of the emitting thread.",
+          "table": "thread",
+          "column": "id"
+        },
+        {
           "name": "device",
           "type": "LONG",
           "description": "Device."
@@ -37718,6 +37841,11 @@
           "name": "memory_size",
           "type": "LONG",
           "description": "Memory size."
+        },
+        {
+          "name": "offset",
+          "type": "LONG",
+          "description": "Offset within device_memory (in bytes)."
         },
         {
           "name": "scope",
@@ -38461,6 +38589,7 @@
     "android_process_memory_intervals": "android.memory.memory_breakdown",
     "android_process_memory_intervals_by_oom_bucket": "android.memory.memory_breakdown",
     "android_process_metadata": "android.process_metadata",
+    "android_process_state_intervals": "android.process_state",
     "android_process_uid_state": "android.process_uid_state",
     "android_profiling_manager_cold_startup": "android.profiling_manager.startup",
     "android_screen_state": "android.screen_state",

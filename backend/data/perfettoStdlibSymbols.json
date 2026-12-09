@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-24T06:02:34.086Z",
-  "generatedFrom": "6327533d577b18931bedc48a5d1f83cacfa4e9d9",
+  "generatedAt": "2026-12-09T15:53:08.030Z",
+  "generatedFrom": "29152f8a351a694abdb6c67cda65084d319b808a",
   "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib",
   "moduleCount": 255,
-  "symbolCount": 377,
+  "symbolCount": 378,
   "builtinCount": 111,
   "modules": [
     "android.aflags",
@@ -396,6 +396,7 @@
     "android_process_memory_intervals": "android.memory.memory_breakdown",
     "android_process_memory_intervals_by_oom_bucket": "android.memory.memory_breakdown",
     "android_process_metadata": "android.process_metadata",
+    "android_process_state_intervals": "android.process_state",
     "android_process_uid_state": "android.process_uid_state",
     "android_profiling_manager_cold_startup": "android.profiling_manager.startup",
     "android_screen_state": "android.screen_state",

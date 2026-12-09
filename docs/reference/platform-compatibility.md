@@ -35,7 +35,23 @@ smoke 在 Windows Server 2025 runner 上运行最终 Windows x64 归档，检查
 以该版本 GitHub release 的 smoke 证据为准。runner 证据不等于 Windows 10/11 桌面、SmartScreen
 或 Provider UI 已人工验收。
 
+## Perfetto 版本和旧 Trace
+
+[处理器版本](../../scripts/trace-processor-pin.env)固定了 UI/WASM、原生 Trace Processor 和 SQL 参考资料共同使用的上游修订。公开 Perfetto Skill 单独固定官方参考版本。录制端由设备或[录制工具版本](../../scripts/perfetto-recording-tools-pin.env)决定。更新分析端不会改变旧 Trace 的内容，也不会把设备切换到新版本默认使用的 TraceBufferV2。
+
+构建 SmartPerfetto 时使用主仓库记录的 `perfetto/` 子模块提交。fork 的 `main` 可能已经合入更新的 Google 源码，而对应的五平台处理器仍未齐备。
+
+| 分析场景 | 解读与兼容边界 |
+|---|---|
+| Android 启动阶段 | 在已定位的启动进程主线程上，分别累计启动窗口内开始、且时长为正的 `bindApplication`、`activityStart`、`activityResume` slice。旧处理器可从原始 slice 计算同一口径。未观察到的阶段保留空值，三项之和不能替代 TTID 或 TTFD。 |
+| CUJ 帧 | 新版 `android.cujs` 保留只提交 SurfaceControl 事务的交互。某个 `doFrame` 即使没有 `DrawFrame`，只要满足 CUJ 的 vsync、时间和实际 FrameTimeline 匹配条件，仍可进入逐帧统计。这类帧只支持 UI 线程阻塞归因。跨版本比较帧数、时长前，用同一处理器重算两侧。 |
+| 进程状态 | `android_process_state_intervals` 适合按 UPID 查看状态与驻留区间。状态切换原因、进程启动和退出信息需要更详细的数据。Skill 会探测处理器能力，旧处理器缺表和 Trace 未录到状态是两种不同结果。 |
+| 内存与频率 | 同一 ART 堆根可能显示为 `JNI_GLOBAL` 或 `ROOT_JNI_GLOBAL`。sys_stats 的设备频率可能在旧版 `clock_frequency` 轨道或新版 `linux_device_frequency` 轨道。按实际根类型和轨道来源匹配；未录到的计数器不能按 0 计。 |
+| 双 Trace 与本机文件 | 比较内存前，在各自会话中解析进程和时间窗口，并核对录制的信号。单 Trace UI 不会因此获得第二份 Trace 或录制权限。保持 SQL 文件访问关闭，使用现有双 Trace 流程，无需为比较开启 `ATTACH DATABASE`。 |
+
 ## 网络绑定边界
+
+本地和自托管的 SmartPerfetto UI 不启用 Google Analytics 或 Google 托管的默认扩展服务。手工添加的扩展仍使用各自配置的地址。
 
 Source Web 默认把前后端监听到 IPv4 loopback `127.0.0.1`。若维护者确实需要暴露源码
 前端，可显式设置 `SMARTPERFETTO_FRONTEND_BIND_HOST`；这会改变本机安全边界，不能仅

@@ -176,6 +176,30 @@ describe('memory skill SQL semantic guards', () => {
   });
 });
 
+describeWithSqlite('android_heap_graph_summary retained roots', () => {
+  it('recognizes hprof and proto root labels without rewriting them or widening the hint', () => {
+    const sql = replaceParams(loadStepSql('skills/atomic/android_heap_graph_summary.skill.yaml', 'top_retained_classes'),
+      {...heapScopeParams, '${max_rows|30}': '30'});
+    const rows = runSqliteJson(`${heapGraphSchema}
+${heapGraphFixture}
+      CREATE TABLE __sp_heap_graph_dump_sizes(upid, graph_sample_ts, reachable_heap_size);
+      INSERT INTO __sp_heap_graph_dump_sizes VALUES (1, 1000, 50000000);
+      CREATE TABLE android_heap_graph_class_summary_tree AS
+        WITH roots(label, size) AS (VALUES
+          ('JNI_GLOBAL', 2000000), ('ROOT_JNI_GLOBAL', 2000000),
+          ('JAVA_FRAME', 2000000), ('ROOT_JAVA_FRAME', 2000000),
+          ('JNI_LOCAL', 2000000), ('ROOT_JAVA_FRAME', 1048576))
+        SELECT 1 AS upid, 1000 AS graph_sample_ts, label || size AS name,
+          label AS root_type, 1 AS self_count, size AS self_size, 1 AS cumulative_count, size AS cumulative_size
+        FROM roots;
+      ${sql};`);
+    const large = rows.filter(row => row.leak_hint === 'root_retainer').map(row => row.root_type).sort();
+    expect(large).toEqual(['JAVA_FRAME', 'JNI_GLOBAL', 'ROOT_JAVA_FRAME', 'ROOT_JNI_GLOBAL']);
+    expect(rows.filter(row => row.leak_hint === 'inspect_if_relevant').map(row => row.class_name).sort())
+      .toEqual(['JNI_LOCAL2000000', 'ROOT_JAVA_FRAME1048576']);
+  });
+});
+
 describeWithSqlite('android_heap_graph_leak_candidates SQL semantics', () => {
   it('classifies lifecycle evidence only when the lifecycle slice completed before the heap sample', () => {
     const sql = replaceParams(

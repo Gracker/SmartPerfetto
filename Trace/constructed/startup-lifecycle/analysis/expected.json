@@ -429,6 +429,9 @@
         "original_type",
         "stdlib_platform_marker",
         "classification_basis",
+        "bind_application_dur_ms",
+        "activity_start_dur_ms",
+        "activity_resume_dur_ms",
         "bind_app_start_ts",
         "bind_app_end_ts",
         "process_start_ts",
@@ -437,7 +440,29 @@
         "type_reclassified",
         "type_confidence"
       ],
-      "required_marker": "SmartPerfetto::CASE::startup-lifecycle"
+      "required_marker": "SmartPerfetto::CASE::startup-lifecycle",
+      "assertions": [
+        {
+          "column": "startup_id",
+          "operator": "eq",
+          "value": 2
+        },
+        {
+          "column": "bind_application_dur_ms",
+          "operator": "eq",
+          "value": null
+        },
+        {
+          "column": "activity_start_dur_ms",
+          "operator": "eq",
+          "value": 832.190208
+        },
+        {
+          "column": "activity_resume_dur_ms",
+          "operator": "eq",
+          "value": 6.795417
+        }
+      ]
     },
     {
       "id": "execute-startup_freq_rampup",

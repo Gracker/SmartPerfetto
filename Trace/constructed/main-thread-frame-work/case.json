@@ -52,7 +52,7 @@
     "generator_version": 1,
     "seed": "main-thread-frame-work-v1",
     "output": "Trace/.generated/constructed/main-thread-frame-work/trace.pftrace",
-    "runtime_revision": "6327533d577b18931bedc48a5d1f83cacfa4e9d9"
+    "runtime_revision": "29152f8a351a694abdb6c67cda65084d319b808a"
   },
   "coverage": {
     "skills": [

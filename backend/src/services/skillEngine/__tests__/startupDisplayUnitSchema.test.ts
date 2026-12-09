@@ -165,6 +165,14 @@ describe('startup display unit contracts', () => {
           (242,'bindApplication',9902000000,500000000),
           (242,'bindApplication',9950000000,700000000),
           (242,'performCreate:MainActivity',10100000000,100000000),
+          (242,'bindApplication',10100000000,12000000),
+          (242,'activityStart',10000000000,7000000),
+          (242,'activityStart',10999000000,5000000), -- count full slice crossing end
+          (242,'activityStart',11000000000,9000000), -- exclude slice starting at end
+          (242,'activityResume',10100000000,0),
+          (242,'activityResume',10200000000,-1),
+          (243,'activityResume',10300000000,33000000),
+          (245,'activityStart',10200000000,1000000), -- ambiguous launch process
           (243,'performCreate:MainActivity',10100000000,100000000),
           (245,'bindApplication',9900000000,500000000),
           (249,'handleRelaunchActivity',10100000000,100000000),
@@ -180,6 +188,7 @@ describe('startup display unit contracts', () => {
       expect(byId.get(1)).toMatchObject({
         startup_type: 'cold', original_type: 'warm', classification_basis: 'bindApplication overlap',
         stdlib_platform_marker: 'launchingActivity#1:completed-warm:new.process',
+        bind_application_dur_ms: 12, activity_start_dur_ms: 12, activity_resume_dur_ms: null,
         bind_app_start_ts: '9902000000', bind_app_end_ts: '10402000000',
         process_start_ts: '9889000000', process_first_state_ts: '9889200000',
         first_state_before_start_ms: 110.8,
@@ -188,6 +197,7 @@ describe('startup display unit contracts', () => {
         startup_type: 'warm', original_type: 'warm', classification_basis: 'performCreate without bindApplication',
         bind_app_start_ts: null, bind_app_end_ts: null, process_first_state_ts: null,
         first_state_before_start_ms: null,
+        bind_application_dur_ms: null, activity_start_dur_ms: null, activity_resume_dur_ms: 33,
         stdlib_platform_marker: null,
       });
       // A first state only 110ms before launch cannot itself change warm to cold.
@@ -198,6 +208,7 @@ describe('startup display unit contracts', () => {
       });
       for (const id of [4, 5, 8]) {
         expect(byId.get(id)).toMatchObject({
+          bind_application_dur_ms: null, activity_start_dur_ms: null, activity_resume_dur_ms: null,
           bind_app_start_ts: null, bind_app_end_ts: null,
           process_start_ts: null, process_first_state_ts: null, first_state_before_start_ms: null,
         });
@@ -229,6 +240,9 @@ describe('startup display unit contracts', () => {
         expect(getColumn(columns, name)).toMatchObject({type: 'timestamp', unit: 'ns', hidden: true});
       }
       expect(getColumn(columns, 'first_state_before_start_ms')).toMatchObject({type: 'number', unit: 'ms'});
+      for (const name of ['bind_application_dur_ms', 'activity_start_dur_ms', 'activity_resume_dur_ms']) {
+        expect(getColumn(columns, name)).toMatchObject({type: 'duration', format: 'duration_ms', unit: 'ms'});
+      }
     }
   });
 

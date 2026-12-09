@@ -50,7 +50,7 @@
     "generator_version": 1,
     "seed": "startup-lifecycle-v1",
     "output": "Trace/.generated/constructed/startup-lifecycle/trace.pftrace",
-    "runtime_revision": "6327533d577b18931bedc48a5d1f83cacfa4e9d9"
+    "runtime_revision": "29152f8a351a694abdb6c67cda65084d319b808a"
   },
   "coverage": {
     "skills": [
@@ -508,6 +508,9 @@
           "original_type",
           "stdlib_platform_marker",
           "classification_basis",
+          "bind_application_dur_ms",
+          "activity_start_dur_ms",
+          "activity_resume_dur_ms",
           "bind_app_start_ts",
           "bind_app_end_ts",
           "process_start_ts",
@@ -516,7 +519,29 @@
           "type_reclassified",
           "type_confidence"
         ],
-        "required_marker": "SmartPerfetto::CASE::startup-lifecycle"
+        "required_marker": "SmartPerfetto::CASE::startup-lifecycle",
+        "assertions": [
+          {
+            "column": "startup_id",
+            "operator": "eq",
+            "value": 2
+          },
+          {
+            "column": "bind_application_dur_ms",
+            "operator": "eq",
+            "value": null
+          },
+          {
+            "column": "activity_start_dur_ms",
+            "operator": "eq",
+            "value": 832.190208
+          },
+          {
+            "column": "activity_resume_dur_ms",
+            "operator": "eq",
+            "value": 6.795417
+          }
+        ]
       },
       {
         "id": "execute-startup_freq_rampup",

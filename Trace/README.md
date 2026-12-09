@@ -10,7 +10,7 @@ This directory is the source-controlled trace test and reference corpus.
 
 Evidence tiers: R1=6, R2=0, R3=31.
 
-Pinned Perfetto SQL source: `6327533d577b18931bedc48a5d1f83cacfa4e9d9`. The generated coverage ledger contains 258 Skill SQL source contracts and 2 canonical portable SQL source checks with exact source hashes and upstream module paths.
+Pinned Perfetto SQL source: `29152f8a351a694abdb6c67cda65084d319b808a`. The generated coverage ledger contains 258 Skill SQL source contracts and 2 canonical portable SQL source checks with exact source hashes and upstream module paths.
 
 Skill execution quality: 296 source-column-backed semantic, 33 execution-only composition, 1 expected-empty negative, 11 explicit deferred prerequisite, 36 definition-only.
 

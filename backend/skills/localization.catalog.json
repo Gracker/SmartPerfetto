@@ -11,7 +11,7 @@
     "pipelineDefinitionCount": 35,
     "moduleExpertCount": 18,
     "stepCount": 1409,
-    "explicitColumnCount": 5479
+    "explicitColumnCount": 5485
   },
   "skills": {
     "ams_module": {
@@ -39777,6 +39777,24 @@
                 "en": "Skill classification basis"
               }
             },
+            "bind_application_dur_ms": {
+              "label": {
+                "zh-CN": "bindApplication 累计耗时",
+                "en": "bindApplication total duration"
+              }
+            },
+            "activity_start_dur_ms": {
+              "label": {
+                "zh-CN": "activityStart 累计耗时",
+                "en": "activityStart total duration"
+              }
+            },
+            "activity_resume_dur_ms": {
+              "label": {
+                "zh-CN": "activityResume 累计耗时",
+                "en": "activityResume total duration"
+              }
+            },
             "bind_app_start_ts": {
               "label": {
                 "zh-CN": "bindApplication 开始",
@@ -43214,6 +43232,24 @@
               "label": {
                 "zh-CN": "Skill 分类依据",
                 "en": "Skill classification basis"
+              }
+            },
+            "bind_application_dur_ms": {
+              "label": {
+                "zh-CN": "bindApplication 累计耗时",
+                "en": "bindApplication total duration"
+              }
+            },
+            "activity_start_dur_ms": {
+              "label": {
+                "zh-CN": "activityStart 累计耗时",
+                "en": "activityStart total duration"
+              }
+            },
+            "activity_resume_dur_ms": {
+              "label": {
+                "zh-CN": "activityResume 累计耗时",
+                "en": "activityResume total duration"
               }
             },
             "bind_app_start_ts": {

@@ -1,7 +1,7 @@
 {
   "version": "2.0",
-  "generatedAt": "2026-11-24T14:02:34.374369",
-  "generatedFrom": "6327533d577b18931bedc48a5d1f83cacfa4e9d9",
+  "generatedAt": "2026-12-09T23:53:08.589018",
+  "generatedFrom": "29152f8a351a694abdb6c67cda65084d319b808a",
   "source": "perfetto/src/trace_processor/perfetto_sql/stdlib",
   "templates": [
     {
@@ -322,6 +322,14 @@
       ]
     },
     {
+      "id": "stdlib.android._android_auto_multiuser_previous_user",
+      "name": "_android_auto_multiuser_previous_user",
+      "category": "android",
+      "type": "table",
+      "description": "User that the latest foreground user switch switches from.",
+      "columns": []
+    },
+    {
       "id": "stdlib.android.android_auto_multiuser_timing",
       "name": "android_auto_multiuser_timing",
       "category": "android",
@@ -329,32 +337,24 @@
       "description": "Time elapsed between the latest user start and the specific end event like package startup(ex carlauncher) or previous user stop."
     },
     {
-      "id": "stdlib.android._android_auto_user_10_total_cpu_time",
-      "name": "_android_auto_user_10_total_cpu_time",
+      "id": "stdlib.android._android_auto_previous_user_total_cpu_time",
+      "name": "_android_auto_previous_user_total_cpu_time",
       "category": "android",
       "type": "view",
-      "description": "Previous user(user 10) total CPU time",
+      "description": "Previous user total CPU time",
       "columns": [
         {
-          "name": "total_cpu_time",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "user_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "event_end_name",
+          "name": "previous_user_id",
           "type": "UNKNOWN"
         }
       ]
     },
     {
-      "id": "stdlib.android._android_auto_user_10_total_memory",
-      "name": "_android_auto_user_10_total_memory",
+      "id": "stdlib.android._android_auto_previous_user_total_memory",
+      "name": "_android_auto_previous_user_total_memory",
       "category": "android",
       "type": "view",
-      "description": "Previous user(user 10) total memory usage",
+      "description": "Previous user total memory usage",
       "columns": [
         {
           "name": "total_memory_usage_kb",
@@ -1742,20 +1742,12 @@
       ]
     },
     {
-      "id": "stdlib.android._android_distinct_frames_in_cuj",
-      "name": "_android_distinct_frames_in_cuj",
+      "id": "stdlib.android._android_drawn_frames_in_cuj",
+      "name": "_android_drawn_frames_in_cuj",
       "category": "android",
       "type": "table",
-      "description": "Track all distinct frames that overlap with the CUJ slice. In this table two frames are considered distinct if they have different frame_id/vsync.",
+      "description": "Distinct frames (by frame_id/vsync) that overlap with the CUJ slice and have a RenderThread DrawFrame slice. In cases where there are multiple actual frames, there can be multiple rows with the same frame_id in `_all_frames_in_cuj`; they are collapsed here.",
       "columns": [
-        {
-          "name": "frame_idx",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "frame_cnt",
-          "type": "UNKNOWN"
-        },
         {
           "name": "upid",
           "type": "UNKNOWN"
@@ -1810,6 +1802,31 @@
         },
         {
           "name": "dur",
+          "type": "UNKNOWN"
+        }
+      ]
+    },
+    {
+      "id": "stdlib.android._android_undrawn_frames_in_cuj",
+      "name": "_android_undrawn_frames_in_cuj",
+      "category": "android",
+      "type": "table",
+      "description": "Distinct frames (by frame_id/vsync) that overlap with the CUJ slice and have an actual frame timeline slice but no RenderThread DrawFrame slice. These are Choreographer#doFrame callbacks that only applied SurfaceControl transactions tagged with the frame's vsync id (e.g. WM Shell leash animations), so SurfaceFlinger tracked them but HWUI drew nothing. Uses the same CUJ, vsync and time filters as `_all_frames_in_cuj`.",
+      "columns": []
+    },
+    {
+      "id": "stdlib.android._android_distinct_frames_in_cuj",
+      "name": "_android_distinct_frames_in_cuj",
+      "category": "android",
+      "type": "table",
+      "description": "Track all distinct frames that overlap with the CUJ slice. In this table two frames are considered distinct if they have different frame_id/vsync. A frame is a Choreographer#doFrame on the CUJ's UI thread that has an actual frame timeline slice (on any layer of the process), whether or not RenderThread drew it: `render_thread_utid` is NULL for frames without a DrawFrame slice. Choreographer#doFrame callbacks without an actual frame timeline slice (e.g. 'Frame skipped: NothingToDraw') are not frames here.",
+      "columns": [
+        {
+          "name": "frame_idx",
+          "type": "UNKNOWN"
+        },
+        {
+          "name": "frame_cnt",
           "type": "UNKNOWN"
         }
       ]
@@ -2613,7 +2630,7 @@
       "name": "android_cuj_frame_boundaries",
       "category": "android",
       "type": "table",
-      "description": "Extended frame boundaries for distinct frames within completed jank CUJs. Each frame starts at the actual frame start timestamp and extends until the earliest of the next actual frame start or the next `Choreographer#doFrame` start in the CUJ, falling back to the actual frame end on the final frame."
+      "description": "Extended frame boundaries for distinct frames within completed jank CUJs. A frame is a `Choreographer#doFrame` on the CUJ's UI thread that has an actual frame timeline slice, including frames that RenderThread did not draw (e.g. WM Shell animations that only apply SurfaceControl transactions). `Choreographer#doFrame` callbacks without an actual frame timeline slice are not frames here. Each frame starts at the actual frame start timestamp and extends until the earliest of the next actual frame start or the next `Choreographer#doFrame` start in the CUJ, falling back to the actual frame end on the final frame."
     },
     {
       "id": "stdlib.android._cuj_frame_draw_frames",
@@ -3361,7 +3378,7 @@
       "name": "_android_freezer_intervals",
       "category": "android",
       "type": "table",
-      "description": "FROZEN/UNFROZEN spans of each process over its lifetime. Freezer events and the trace-stop snapshot rows carry an unfreeze_reason only when the process is unfrozen, which is what tells the two states apart.",
+      "description": "FROZEN/UNFROZEN spans of each process over its lifetime. Freezer events and the trace-stop snapshot rows carry an unfreeze_reason only when the process is unfrozen, which is what tells the two states apart. UNFROZEN spans keep that reason, and have none when the unfreeze that started them is unknown. Spans started by a freeze or an unfreeze also have how long the previous state lasted.",
       "columns": [
         {
           "name": "id",
@@ -6958,6 +6975,31 @@
       ]
     },
     {
+      "id": "stdlib.android.android_process_state_intervals",
+      "name": "android_process_state_intervals",
+      "category": "android",
+      "type": "view",
+      "description": "Intervals of Android framework process states: one per stretch of time a process spent in a state, with consecutive reports of the same state merged. States are the ProcessStateEnum names without the PROCESS_STATE_ prefix (e.g. TOP, CACHED_EMPTY), or the numeric value when the name is unknown. NONEXISTENT covers the time before the first state of a process started during the trace, and the synthetic EXITED the time after its death.",
+      "columns": [
+        {
+          "name": "id",
+          "type": "ID"
+        },
+        {
+          "name": "ts",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "dur",
+          "type": "DURATION"
+        },
+        {
+          "name": "upid",
+          "type": "JOINID(process.id)"
+        }
+      ]
+    },
+    {
       "id": "stdlib.android._android_process_state_concurrency",
       "name": "_android_process_state_concurrency",
       "category": "android",
@@ -7020,7 +7062,7 @@
       "name": "_android_process_oom_scores",
       "category": "android",
       "type": "table",
-      "description": "OOM adjustment scores of each process over time.",
+      "description": "OOM adjustment scores of each process over time, with the reason of the OomAdjuster update that reported each score.",
       "columns": [
         {
           "name": "is_initial",
@@ -9084,6 +9126,10 @@
         {
           "name": "has_invalid_elapsed_ts",
           "type": "BOOL"
+        },
+        {
+          "name": "sequence_id",
+          "type": "LONG"
         }
       ]
     },
@@ -9608,70 +9654,6 @@
       "category": "chrome",
       "type": "table",
       "description": "A list of all presented Chrome frames which contain scroll updates together with additional metadata, pipeline stages breakdown and jank classification according to the scroll model of Chrome's scroll jank v4 metric."
-    },
-    {
-      "id": "stdlib.chrome._descendant_slice_begin",
-      "name": "_descendant_slice_begin",
-      "category": "chrome",
-      "type": "function",
-      "description": "Finds the start timestamp for a given slice's descendant with a given name. If there are multiple descendants with a given name, the function will return the first one, so it's most useful when working with a timeline broken down into phases, where each subphase can happen only once.",
-      "params": [
-        {
-          "name": "parent_id",
-          "type": "LONG"
-        },
-        {
-          "name": "child_name",
-          "type": "STRING"
-        }
-      ]
-    },
-    {
-      "id": "stdlib.chrome._descendant_slice_end",
-      "name": "_descendant_slice_end",
-      "category": "chrome",
-      "type": "function",
-      "description": "Finds the end timestamp for a given slice's descendant with a given name. If there are multiple descendants with a given name, the function will return the first one, so it's most useful when working with a timeline broken down into phases, where each subphase can happen only once.",
-      "params": [
-        {
-          "name": "parent_id",
-          "type": "LONG"
-        },
-        {
-          "name": "child_name",
-          "type": "STRING"
-        }
-      ]
-    },
-    {
-      "id": "stdlib.chrome._has_descendant_slice_with_name",
-      "name": "_has_descendant_slice_with_name",
-      "category": "chrome",
-      "type": "function",
-      "description": "Checks if slice has a descendant with provided name.",
-      "params": [
-        {
-          "name": "id",
-          "type": "LONG"
-        },
-        {
-          "name": "descendant_name",
-          "type": "STRING"
-        }
-      ]
-    },
-    {
-      "id": "stdlib.chrome._get_presentation_timestamp",
-      "name": "_get_presentation_timestamp",
-      "category": "chrome",
-      "type": "function",
-      "description": "Returns the presentation timestamp for a given EventLatency slice. This is either the end of SwapEndToPresentationCompositorFrame (if it exists), the end of LatchToPresentation (if it exists), the end of SwapStartToPresentation (if it exists), or the end of LatchToSwapEnd (workaround in older Chrome versions).",
-      "params": [
-        {
-          "name": "id",
-          "type": "LONG"
-        }
-      ]
     },
     {
       "id": "stdlib.chrome.chrome_event_latencies",
@@ -16136,7 +16118,7 @@
       "name": "process_memory_mappings",
       "category": "prelude",
       "type": "view",
-      "description": "Per-VMA memory mapping stats.",
+      "description": "Per-VMA memory mapping stats. Metric columns are NULL when not recorded in the trace.",
       "columns": [
         {
           "name": "id",
@@ -16472,40 +16454,8 @@
           "type": "LONG"
         },
         {
-          "name": "device",
-          "type": "LONG"
-        },
-        {
-          "name": "device_memory",
-          "type": "LONG"
-        },
-        {
-          "name": "memory_type",
-          "type": "LONG"
-        },
-        {
-          "name": "heap",
-          "type": "LONG"
-        },
-        {
-          "name": "function_name",
-          "type": "STRING"
-        },
-        {
-          "name": "object_handle",
-          "type": "LONG"
-        },
-        {
-          "name": "memory_address",
-          "type": "LONG"
-        },
-        {
-          "name": "memory_size",
-          "type": "LONG"
-        },
-        {
-          "name": "scope",
-          "type": "STRING"
+          "name": "utid",
+          "type": "JOINID(thread.id)"
         }
       ]
     },
@@ -20508,6 +20458,10 @@
         {
           "name": "static_1d",
           "type": "UNKNOWN"
+        },
+        {
+          "name": "running_static_1d",
+          "type": "UNKNOWN"
         }
       ]
     },
@@ -22174,6 +22128,13 @@
       "category": "wattson",
       "type": "macro",
       "description": "Macro: _is_cpu_active"
+    },
+    {
+      "id": "stdlib.wattson._is_cpu_running",
+      "name": "_is_cpu_running",
+      "category": "wattson",
+      "type": "macro",
+      "description": "Macro: _is_cpu_running"
     },
     {
       "id": "stdlib.wattson._cpu_state_cpu_shift",

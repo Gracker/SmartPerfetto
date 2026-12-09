@@ -75,6 +75,9 @@ fixtures:
     capture_config: upstream_diff_test
     assertions:
       - {query_id: startup_slow_reasons/startup_overview, kind: field_equals, field: startup_type, value: cold}
+      - {query_id: startup_events_in_range/root, kind: field_equals, field: bind_application_dur_ms, value: 17.565939, params: {package: "", startup_type: "", startup_id: 0, start_ts: null, end_ts: null}}
+      - {query_id: startup_events_in_range/root, kind: field_equals, field: activity_start_dur_ms, value: 29.580628, params: {package: "", startup_type: "", startup_id: 0, start_ts: null, end_ts: null}}
+      - {query_id: startup_events_in_range/root, kind: field_equals, field: activity_resume_dur_ms, value: 6.570418, params: {package: "", startup_type: "", startup_id: 0, start_ts: null, end_ts: null}}
   - id: upstream-startup-api32-warm
     source: perfetto/test/data/api32_startup_warm.perfetto-trace
     checksum_source: perfetto/test/data/api32_startup_warm.perfetto-trace.sha256
@@ -83,6 +86,9 @@ fixtures:
     capture_config: upstream_diff_test
     assertions:
       - {query_id: startup_slow_reasons/startup_overview, kind: field_equals, field: startup_type, value: warm}
+      - {query_id: startup_events_in_range/root, kind: field_equals, field: bind_application_dur_ms, value: null, params: {package: "", startup_type: "", startup_id: 28, start_ts: null, end_ts: null}}
+      - {query_id: startup_events_in_range/root, kind: field_equals, field: activity_start_dur_ms, value: 10.195231, params: {package: "", startup_type: "", startup_id: 28, start_ts: null, end_ts: null}}
+      - {query_id: startup_events_in_range/root, kind: field_equals, field: activity_resume_dur_ms, value: 106.506104, params: {package: "", startup_type: "", startup_id: 28, start_ts: null, end_ts: null}}
   - id: upstream-startup-api34-cold
     source: perfetto/test/data/api34_startup_cold.perfetto-trace
     checksum_source: perfetto/test/data/api34_startup_cold.perfetto-trace.sha256

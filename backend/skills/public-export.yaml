@@ -10,18 +10,18 @@ excluded_runtime_paths:
 fixture_manifest_source: backend/skills/public-fixtures.yaml
 official_perfetto:
   repository: https://github.com/google/perfetto
-  tag: v59.1
-  commit: 1e9c61e9844affd7dccd3d42d9ea9f3a3d10cf6d
+  tag: v59.2
+  commit: 66737606c948d6c46aa14f72d62254b7b98e1c63
   rpc_api_version: 14
   stdlib_tree: 5a9a1eb9ef4de45444fa2445820405456215c01e
   official_skill_reference: ai/skills/perfetto/SKILL-template.md
   official_skill_role: gap_check_only
 runtime_perfetto:
   repository: https://github.com/google/perfetto
-  reported_version: v59.1
-  revision: 6327533d577b18931bedc48a5d1f83cacfa4e9d9
+  reported_version: v59.2
+  revision: 29152f8a351a694abdb6c67cda65084d319b808a
   rpc_api_version: 14
-  stdlib_tree: a995919848d029e1abdeceff91c5feab63635828
+  stdlib_tree: 6efbf40e33f16491d1a03dd5fb62feb6f106adc3
 sql_fragments:
   backend/skills/fragments/scene_response_marker_facts.sql:
     disposition: exported

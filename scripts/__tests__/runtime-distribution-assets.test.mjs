@@ -290,7 +290,7 @@ test('frontend refresh rejects an incomplete build before modifying the committe
   const frontendDir = join(fixtureRoot, 'frontend');
   mkdirSync(versionDir, {recursive: true});
   mkdirSync(frontendDir, {recursive: true});
-  writeFileSync(join(distDir, 'index.html'), '<html></html>\n');
+  writeFileSync(join(distDir, 'index.html'), `<html data-perfetto_version='{"stable":"v-test"}'></html>\n`);
   writeFileSync(join(versionDir, 'manifest.json'), '{}\n');
   writeFileSync(join(frontendDir, 'sentinel.txt'), 'preserve me\n');
 
@@ -322,10 +322,12 @@ test('frontend refresh derives top-level Syntaqlite assets from the same version
   const versionDir = join(distDir, 'v-test');
   const versionAssetsDir = join(versionDir, 'assets');
   const frontendDir = join(fixtureRoot, 'frontend');
+  // A stale build can sort after the one selected by dist/index.html.
+  mkdirSync(join(distDir, 'v-zzz-stale'), {recursive: true});
   const frontendAssetsDir = join(frontendDir, 'assets');
   mkdirSync(versionAssetsDir, {recursive: true});
   mkdirSync(frontendAssetsDir, {recursive: true});
-  writeFileSync(join(distDir, 'index.html'), '<html><head></head></html>\n');
+  writeFileSync(join(distDir, 'index.html'), `<html data-perfetto_version='{"stable":"v-test"}'><head></head></html>\n`);
   writeFileSync(join(versionDir, 'frontend.css'), 'body {}\n');
   writeFileSync(join(versionDir, 'frontend_bundle.js'), 'const assets = [];\n');
   writeFileSync(join(versionDir, 'manifest.json'), '{}\n');
@@ -375,7 +377,7 @@ test('frontend refresh rejects missing Syntaqlite assets before modifying the ta
   const frontendDir = join(fixtureRoot, 'frontend');
   mkdirSync(versionAssetsDir, {recursive: true});
   mkdirSync(frontendDir, {recursive: true});
-  writeFileSync(join(distDir, 'index.html'), '<html><head></head></html>\n');
+  writeFileSync(join(distDir, 'index.html'), `<html data-perfetto_version='{"stable":"v-test"}'><head></head></html>\n`);
   writeFileSync(join(versionDir, 'frontend.css'), 'body {}\n');
   writeFileSync(join(versionDir, 'frontend_bundle.js'), 'const assets = [];\n');
   writeFileSync(join(versionDir, 'manifest.json'), '{}\n');

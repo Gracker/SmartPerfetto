@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const {stableVersionFromIndex} = require('./frontend-build-version.cjs');
 
 const root = path.resolve(__dirname, '..');
 // The committed prebuild; a test points the check at a fixture with its own
@@ -44,16 +45,6 @@ function sha256Resource(filePath) {
 
 function fileSize(filePath) {
   return fs.statSync(filePath).size;
-}
-
-function stableVersionFromIndex(indexHtml) {
-  const match = indexHtml.match(/data-perfetto_version='([^']+)'/);
-  if (!match) return null;
-  try {
-    return JSON.parse(match[1]).stable;
-  } catch {
-    return null;
-  }
 }
 
 /** frontend/ holds the build, the declared static assets and nothing else. */
