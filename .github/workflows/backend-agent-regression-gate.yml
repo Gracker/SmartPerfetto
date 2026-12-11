@@ -37,7 +37,7 @@ jobs:
         with:
           fetch-depth: 2
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
       - name: Select environment checks
@@ -64,7 +64,7 @@ jobs:
           fi
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           cache: "npm"
@@ -100,7 +100,7 @@ jobs:
           submodules: ${{ inputs.full || false }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           cache: "npm"
@@ -147,7 +147,7 @@ jobs:
           fi
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           cache: "npm"
@@ -226,7 +226,7 @@ jobs:
           submodules: recursive
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           cache: "npm"
