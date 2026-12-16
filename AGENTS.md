@@ -3,36 +3,24 @@
 This is the canonical project guide. `CLAUDE.md` and `GEMINI.md` import it;
 keep adapter files minimal and maintain area contracts in `.claude/rules/`.
 
-## Working Approach
+## Outcome and acceptance
 
-- Communicate in Simplified Chinese unless requested otherwise. Lead with the
-  outcome, then the evidence and material gaps; keep identifiers in English.
-- Inspect the live worktree, relevant source, tests and scoped rules before
-  editing. Current code and runtime evidence take precedence over history.
-  Search memory only when prior decisions matter to the task.
-- Complete authorized implementation, verification and necessary repairs.
-  Decide routine reversible details yourself; ask only about an unresolved
-  choice that materially changes scope, acceptance or an irreversible action.
-- Preserve unrelated edits and user data. Do not format, revert, stage or clean
-  other work. Remove only this task's disposable artifacts.
-- For non-trivial work, state the files, order, dependencies and risks, then
-  Execute -> Verify -> Revise. Review architecture boundaries and simplify the
-  task-owned diff without changing its behavior or contracts.
-- Use independent read-only review for material architecture, security,
-  release, shared-state or public-contract risk. Other work needs a concise
-  plan and diff review. Follow [agent-orchestration](.claude/rules/agent-orchestration.md)
-  when delegating; if no stable reviewer is available, record self-review as
-  the fallback. Do not call Codex to review itself.
-- Use repository-defined, executable checks at the smallest applicable tier in
-  [testing](.claude/rules/testing.md). Broaden or repeat only for changed
-  evidence, failures, unresolved risk or a required PR/release gate. Missing
-  commands are `NOT CONFIGURED`; missing prerequisites are `NOT AVAILABLE`.
-  Distinguish local edits, tests, commits, pushes and releases.
-- Read relevant Skills when they help; do not use the `brainstorming` Skill.
-  A full `grilling` interview requires an explicit user request.
-- Prefer `rg` for exact text, batch independent reads, and keep shared mutations
-  serial. Use dependency tools according to [git](.claude/rules/git.md), with
-  direct-source fallback when their coverage is unavailable or unreliable.
+Deliver the requested result on the affected [product surfaces](.claude/rules/product-surface.md).
+Use Simplified Chinese by default. Respect read-only and planning-only requests.
+Do not use the brainstorming Skill.
+
+- Establish what should change and what must stay compatible from the live
+  worktree, relevant source, tests and area rules. Preserve unrelated work.
+- For implementation, keep going through verification. Investigate failures,
+  correct the cause and recheck the affected behavior. Ask only when an
+  unresolved decision changes scope, authorization or acceptance.
+- Use the applicable [testing tier](.claude/rules/testing.md) and required gates.
+  Follow [Git and dependency rules](.claude/rules/git.md) and apply
+  [review and delegation](.claude/rules/agent-orchestration.md) for material
+  risks or shared work. Check the final diff against the goal.
+- Report the result, evidence, delivery state and material gaps. If blocked,
+  finish independent work and identify the missing prerequisite (NOT AVAILABLE)
+  or undefined check (NOT CONFIGURED).
 
 ## Project and Commands
 
@@ -53,8 +41,6 @@ cd backend && npm run build
 
 Use [architecture overview](docs/architecture/overview.md) and
 [agent runtime](docs/architecture/agent-runtime.md) for current module ownership.
-Before feature/bug work, identify affected product surfaces using
-[product-surface](.claude/rules/product-surface.md).
 
 ## Product Contracts
 
