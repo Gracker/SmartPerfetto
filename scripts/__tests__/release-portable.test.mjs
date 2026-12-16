@@ -73,6 +73,10 @@ function setupProject() {
     );
   }
 
+  // The verifier is stubbed and the assets are plain text. Satisfy preflight
+  // even on hosts without unzip, but fail if orchestration tries to extract.
+  writeFileSync(join(fakeBin, 'unzip'), '#!/bin/sh\nexit 1\n', {mode: 0o755});
+
   const gh = join(fakeBin, 'gh');
   writeFileSync(gh, `#!/usr/bin/env node
 'use strict';

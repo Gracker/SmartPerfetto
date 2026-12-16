@@ -13,6 +13,21 @@ Detailed commit-level history is available via `git log`.
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-16
+
+### Added
+
+- Startup analysis now reports total main-thread time for bindApplication, activityStart and activityResume within each startup window. Missing phases stay unset so older traces do not show misleading zeroes.
+
+### Fixed
+
+- Starting a new AI Assistant chat preserves earlier conversations for the same trace. Reopen saved messages offline or explicitly clear history. Local transcripts remain separate from model context.
+- Recognize both legacy and current Java frame and JNI global root labels in Android heap analysis.
+
+### Changed
+
+- Refresh the bundled Perfetto UI and trace processors, include the frontend version reader in Docker builds, and update Claude Agent SDK, openid-client and sodium-native dependencies.
+
 ## [1.21.1] - 2026-12-09
 
 ### Security
@@ -1305,7 +1320,8 @@ Superseded during release verification. Use 1.20.3 for distributed builds.
 - HTML report generation and CSV / JSON export.
 - AGPL v3.0 licensing throughout.
 
-[Unreleased]: https://github.com/Gracker/SmartPerfetto/compare/v1.21.1...HEAD
+[Unreleased]: https://github.com/Gracker/SmartPerfetto/compare/v1.22.0...HEAD
+[1.22.0]: https://github.com/Gracker/SmartPerfetto/compare/v1.21.1...v1.22.0
 [1.21.1]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.3...v1.21.1
 [1.21.0]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.3...v1.21.0
 [1.20.3]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.1...v1.20.3
