@@ -43,6 +43,7 @@ Output:
 
 - Drag the panel edge to adjust width or height; double-click to restore its default size. Focus the divider to use arrow keys, `Shift` for larger steps, `Home` / `End` for minimum / maximum, or `Enter` to reset.
 - The header keeps Dual View, New Chat, History and Collapse within reach. `Tools and layout` contains result comparison, capture configuration, Scene Story, settings, right / bottom docking and floating-window controls.
+- New Chat and the + button in History keep the previous chat. History lists local chats for this browser, workspace and trace, even when the analysis backend is offline. After you select a saved chat, your next question in Conversation mode starts with fresh model context. `/clear` clears the current chat.
 - `Quick analysis` at the top right of the input provides tutorial, scene and performance shortcuts. Selection analysis and Critical path actions still appear directly when a selection is available.
 - Click the collapsed AI rail to reopen it. Resizing, switching right / bottom docking and collapsing preserve the input draft. History, scene and trace pickers use drawers in narrow panels.
 - Resize a floating window horizontally from either side, or in both dimensions from its bottom-right corner. The panel and Provider configuration follow Perfetto's current theme.
