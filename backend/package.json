@@ -188,7 +188,7 @@
     "@earendil-works/pi-agent-core": "1.8.0",
     "@earendil-works/pi-ai": "1.8.0",
     "@earendil-works/pi-coding-agent": "1.8.0",
-    "@openai/agents": "^0.13.0",
+    "@openai/agents": "^0.23.2",
     "@types/better-sqlite3": "^7.6.13",
     "better-sqlite3": "12.11.1",
     "commander": "^15.0.0",
