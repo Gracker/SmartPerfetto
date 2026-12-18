@@ -288,6 +288,42 @@ describe('WorkingTraceProcessor enterprise isolation anchors', () => {
     }
   });
 
+  it('a viewer cannot evict an initializing upload at capacity or bypass RAM admission', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dual-viewer-admission-'));
+    const tracePath = path.join(dir, 'trace');
+    await fs.writeFile(tracePath, 'trace bytes');
+    const previousMax = (TraceProcessorFactory as any).maxProcessors;
+    (TraceProcessorFactory as any).maxProcessors = 1;
+    process.env[TP_ADMISSION_CONTROL_ENV] = 'false';
+    const gate = deferred<void>();
+    jest.spyOn(WorkingTraceProcessor.prototype, 'initialize').mockImplementation(async function(this: WorkingTraceProcessor) {
+      if (this.traceId === 'upload') await gate.promise;
+      this.status = 'ready';
+    });
+    const pending = TraceProcessorFactory.create('upload', tracePath);
+    try {
+      const upload = TraceProcessorFactory.get('upload');
+      expect(upload?.status).toBe('initializing');
+      await expect(TraceProcessorFactory.create('private', tracePath, {strictChildSlot: true}))
+        .rejects.toMatchObject({code: 'native_child_slot_unavailable'});
+      process.env[TP_ADMISSION_CONTROL_ENV] = 'true';
+      process.env[TP_RAM_BUDGET_BYTES_ENV] = '1';
+      await expect(TraceProcessorFactory.create('over-budget', tracePath))
+        .rejects.toMatchObject({name: 'TraceProcessorAdmissionError'});
+      process.env[TP_ADMISSION_CONTROL_ENV] = 'false';
+      const viewer = await TraceProcessorFactory.create('viewer', tracePath, {leaseId: 'viewer', leaseMode: 'isolated'});
+      expect(viewer.status).toBe('ready');
+      expect(TraceProcessorFactory.get('upload')).toBe(upload);
+      gate.resolve();
+      await expect(pending).resolves.toBe(upload);
+    } finally {
+      gate.resolve();
+      await pending.catch(() => undefined);
+      (TraceProcessorFactory as any).maxProcessors = previousMax;
+      await fs.rm(dir, {recursive: true, force: true});
+    }
+  });
+
   it('lets only one of two different groups reserve the last strict child slot while starting', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'native-child-slot-'));
     const tracePath = path.join(root, 'trace'); await fs.writeFile(tracePath, 'trace bytes');

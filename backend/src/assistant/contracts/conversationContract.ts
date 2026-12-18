@@ -9,7 +9,7 @@ import {renderAnalysisHistoryContext, type AnalysisHistoryTurn} from '../../agen
 
 export type ConversationTraceContext =
   | {kind: 'none'}
-  | {kind: 'attached'; traceId: string};
+  | {kind: 'attached'; traceId: string; referenceTraceId?: string};
 
 export interface ConversationMessage {
   role: 'user' | 'assistant';
@@ -278,7 +278,9 @@ export function buildConversationPrompt(input: {
     historySection: renderAnalysisHistoryContext(input.historyTurns ?? conversationMessagesToHistoryTurns(input.history),
       {outputLanguage: input.outputLanguage}) ?? '',
     traceContextNotice: input.traceContext.kind === 'attached'
-      ? `当前已附加 Trace（ID: ${input.traceContext.traceId}）。只有来自该 Trace 或本轮工具结果的内容才能表述为 Trace 事实。`
+      ? input.traceContext.referenceTraceId
+        ? JSON.stringify({current: input.traceContext.traceId, reference: input.traceContext.referenceTraceId})
+        : `当前已附加 Trace（ID: ${input.traceContext.traceId}）。只有来自该 Trace 或本轮工具结果的内容才能表述为 Trace 事实。`
       : '当前没有附加 Trace。可以讨论需求、Android 性能原理、分析方法和已授权源码，但必须明确说明没有 Trace 证据，且不要调用 Trace 工具。',
   });
 }

@@ -1410,6 +1410,8 @@ export function isTraceProcessorEvictionCandidate(
 ): boolean {
   return (
     processor instanceof WorkingTraceProcessor &&
+    // An upload may still be starting when another pane requests its viewer.
+    processor.status !== 'initializing' &&
     processor.activeQueries === 0 &&
     !processor.getRuntimeStats().leaseId &&
     !hasActiveLeaseHolders
@@ -1460,7 +1462,6 @@ export class TraceProcessorFactory {
       while (this.processors.size >= this.maxProcessors) {
         const idle = Array.from(this.processors.entries())
           .find(([, processor]) => {
-            if (options.strictChildSlot && processor.status === 'initializing') return false;
             const traceIdHasActiveLeaseHolders =
               processor instanceof WorkingTraceProcessor &&
               getTraceProcessorLeaseStore().hasActiveHoldersForTrace(processor.traceId);

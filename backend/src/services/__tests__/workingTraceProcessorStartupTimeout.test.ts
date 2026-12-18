@@ -35,6 +35,7 @@ describe('resolveTraceProcessorStartupTimeoutMs', () => {
 describe('trace processor eviction', () => {
   function processor(leaseId?: string, activeQueries = 0): WorkingTraceProcessor {
     const value = Object.create(WorkingTraceProcessor.prototype);
+    value.status = 'ready';
     Object.defineProperty(value, 'activeQueries', {value: activeQueries});
     value.getRuntimeStats = () => ({leaseId}) as any;
     return value;
@@ -43,6 +44,14 @@ describe('trace processor eviction', () => {
   it('never evicts a lease-backed viewer solely because SQL is idle', () => {
     expect(isTraceProcessorEvictionCandidate(processor('lease-viewer'))).toBe(false);
     expect(isTraceProcessorEvictionCandidate(processor(), true)).toBe(false);
+  });
+
+  it('protects an in-progress upload when a second viewer needs a processor slot', () => {
+    const upload = processor();
+    upload.status = 'initializing';
+    expect(isTraceProcessorEvictionCandidate(upload)).toBe(false);
+    upload.status = 'ready';
+    expect(isTraceProcessorEvictionCandidate(upload)).toBe(true);
   });
 
   it('still evicts an unleased idle processor', () => {

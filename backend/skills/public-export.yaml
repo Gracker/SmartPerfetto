@@ -1630,6 +1630,9 @@ strategies:
   backend/strategies/prompt-answer-guidance.template.md:
     disposition: product-only
     reason: SmartPerfetto runtime answer writing guidance for plain assistant answers
+  backend/strategies/prompt-paired-analysis.template.md:
+    disposition: product-only
+    reason: SmartPerfetto dual-trace runtime guidance for paired tools and pane roles
   backend/strategies/prompt-scrolling-delivery.template.md:
     disposition: product-only
     reason: SmartPerfetto split presentation of measured scrolling results and model explanations

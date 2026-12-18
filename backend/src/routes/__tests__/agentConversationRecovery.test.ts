@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as runtime from '../../agentRuntime';
+import * as leases from '../../services/analysisRunTraceProcessorLease';
 import * as traceMetadata from '../../services/traceMetadataStore';
 import {getTraceProcessorService} from '../../services/traceProcessorService';
 import * as authorization from '../../services/resolvedAnalysisContext';
@@ -47,7 +48,8 @@ async function app(userId = owner.userId) {
 function storeSnapshot(overrides: Partial<ConversationSessionDescriptor> = {},
   turnOverrides: Partial<ReturnType<typeof toAnalysisHistoryTurn>> = {}) {
   descriptor = {...descriptor, ...overrides};
-  const traceId = `conversation-no-trace:${descriptor.sessionId}`;
+  const traceId = descriptor.traceContext.kind === 'attached' ? descriptor.traceContext.traceId
+    : `conversation-no-trace:${descriptor.sessionId}`;
   persistAnalysisRunState({...owner, sessionId: descriptor.sessionId, runId: descriptor.lastRun.runId, traceId,
     privateContext: NO_PRIVATE_CONTEXT}, 'running');
   getConversationSessionStore().save(descriptor, {...toAnalysisHistoryTurn({id: descriptor.lastRun.runId,
@@ -211,6 +213,71 @@ describe('conversation routes while providers.json is unreadable', () => {
 });
 
 describe('conversation routes authorized recovery', () => {
+  it('restores the ordered pair, reauthorizes both traces and refuses to silently change one side', async () => {
+    const pair = {kind: 'attached' as const, traceId: 'baseline', referenceTraceId: 'candidate'};
+    storeSnapshot({traceContext: pair});
+    const metadata = {filename: 'trace', size: 1, uploadedAt: new Date().toISOString(), status: 'ready', ...owner};
+    const lookup = jest.spyOn(traceMetadata, 'readTraceMetadataForContext')
+      .mockImplementation(async id => ({...metadata, id}));
+    const load = jest.spyOn(getTraceProcessorService(), 'getOrLoadTrace').mockImplementation(async id =>
+      ({id, filename: 'trace', size: 1, uploadTime: new Date(), status: 'ready'}));
+    const server = await app();
+    const path = '/api/agent/v1/conversation';
+    const sessionId = descriptor.sessionId;
+    const details = await request(server).get(`${path}/${sessionId}`).expect(200);
+    expect(details.body.traceContext).toEqual(pair);
+    expect(lookup.mock.calls.map(([id]) => id)).toEqual(['baseline', 'candidate']);
+    for (const refs of [{traceId: 'baseline'}, {traceId: 'baseline', referenceTraceId: 'other'},
+      {traceId: 'candidate', referenceTraceId: 'baseline'}]) {
+      const response = await request(server).post(path).send({query: 'follow', sessionId, ...refs}).expect(409);
+      expect(response.body.code).toBe('CONVERSATION_TRACE_CHANGED');
+    }
+    lookup.mockImplementation(async id => id === 'baseline' ? {...metadata, id} : null);
+    await request(server).get(`${path}/${sessionId}`).expect(404);
+    await request(server).post(path).send({query: 'follow', sessionId}).expect(404);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('passes both identities and the latest layout to the native conversation even after a follow-up', async () => {
+    const metadata = {filename: 'trace', size: 1, uploadedAt: new Date().toISOString(), status: 'ready', ...owner};
+    jest.spyOn(traceMetadata, 'readTraceMetadataForContext').mockImplementation(async id => ({...metadata, id}));
+    const load = jest.spyOn(getTraceProcessorService(), 'getOrLoadTrace').mockImplementation(async id =>
+      ({id, filename: 'trace', size: 1, uploadTime: new Date(), status: 'ready'}));
+    const prepare = jest.spyOn(leases, 'prepareAnalysisRunTraceProcessorLeases').mockImplementation(async input => ({
+      entries: [], assertCurrent: input.assertCurrent, run: async fn => fn(), release: jest.fn(),
+    }));
+    const analyze = jest.fn<IOrchestrator['analyze']>(async (_query, sessionId) => ({sessionId: sessionId!,
+      success: true, findings: [], hypotheses: [], conclusion: 'answer', confidence: 1, rounds: 1, totalDurationMs: 1}));
+    factory.mockImplementation(() => Object.assign(new EventEmitter(), {reset: jest.fn(), analyze}) as unknown as IOrchestrator);
+    jest.spyOn(finalization, 'finalizeAnalysisResult').mockImplementation(async input => {
+      input.context?.dispose(); return {result: input.result, conversationOutcome: {kind: 'answered', message: 'answer'}};
+    });
+    const server = await app();
+    const path = '/api/agent/v1/conversation';
+    const pair = {traceId: 'baseline', referenceTraceId: 'candidate'};
+    const mapping = (primarySide: string, referenceSide: string) => ({
+      schemaVersion: 1, layout: primarySide === 'left' ? 'horizontal' : 'vertical', primarySide, referenceSide,
+      panes: [{traceSide: 'current', side: primarySide, traceId: pair.traceId},
+        {traceSide: 'reference', side: referenceSide, traceId: pair.referenceTraceId}],
+    });
+    for (const invalid of [{referenceTraceId: 'candidate'}, {...pair, referenceTraceId: 'baseline'},
+      {...pair, referenceTraceId: 'other', options: {tracePairContext: mapping('top', 'bottom')}}]) {
+      await request(server).post(path).send({query: 'invalid', ...invalid}).expect(400);
+    }
+    expect(load).not.toHaveBeenCalled();
+    const first = await request(server).post(path).send({query: 'compare', ...pair,
+      options: {tracePairContext: mapping('left', 'right')}}).expect(202);
+    const {sessionId} = first.body;
+    await request(server).post(path).send({query: 'why', sessionId,
+      options: {tracePairContext: mapping('top', 'bottom')}}).expect(202);
+    expect(load.mock.calls.map(([id]) => id)).toEqual(['baseline', 'candidate', 'baseline', 'candidate']);
+    expect(getConversationSessionStore().load(owner, sessionId)?.traceContext).toEqual({kind: 'attached', ...pair});
+    expect(prepare.mock.calls.map(([input]) => [input.currentTraceId, input.referenceTraceId]))
+      .toEqual([['baseline', 'candidate'], ['baseline', 'candidate']]);
+    expect(analyze.mock.calls.map(([, , id, options]) => [id, options?.referenceTraceId, options?.tracePairContext?.layout]))
+      .toEqual([['baseline', 'candidate', 'horizontal'], ['baseline', 'candidate', 'vertical']]);
+  });
+
   it('reopens an owner-authorized finalized turn with partial metadata and a pinned fresh adapter', async () => {
     storeSnapshot();
     const response = await request(await app()).get(`/api/agent/v1/conversation/${descriptor.sessionId}`);

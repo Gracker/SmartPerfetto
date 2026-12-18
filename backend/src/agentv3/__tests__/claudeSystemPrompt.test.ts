@@ -40,6 +40,7 @@ jest.mock('../strategyLoader', () => ({
     if (name === 'knowledge-focus-app-context') return 'Focus-app context fixture: inferred focus is a hypothesis.';
     if (name === 'prompt-scene-evidence') return 'Scene entry evidence fixture: cite cells, fetch_artifact the rest.';
     if (name === 'prompt-turn-policy') return 'Typed turn protocol; scope, deliverable, and evidence access are server data.';
+    if (name === 'prompt-paired-analysis') return 'Compare both traces throughout.';
     if (name === 'prompt-answer-guidance') return '<!-- authoring note -->\n## Writing the answer\n\nAnswer guidance fixture: abnormality needs metric, scope and threshold.';
     if (name === 'prompt-language-zh') return '## 输出语言\n\n所有面向用户的回答必须使用简体中文。';
     if (name === 'prompt-language-en') return '## Output Language\n\nAll user-facing answers MUST be written in English.';
@@ -474,6 +475,7 @@ describe('typed turn prompt assembly', () => {
     }, conversationSummary: 'prior context '.repeat(20_000)};
     const parts = buildSystemPromptParts(context, 2_000);
     expect(estimatePromptTokens(parts.fullPrompt)).toBeLessThanOrEqual(2_000);
+    expect(parts.segments.find(segment => segment.label === 'paired_analysis')?.content).toBe('Compare both traces throughout.');
     expect(segmentData(parts, 'comparison_identity')).toMatchObject({referenceTraceId: 'reference-id',
       capabilityProbeStatus: capabilityProbeStatus ?? 'not_checked', tracePairContext: {panes: [
         {side: 'top', traceSide: 'current', traceId: 'current-id', traceFingerprint: 'current-fingerprint'},

@@ -11,7 +11,8 @@ schemaVersion 是整数 1。taskKind、sceneId、scope、recommendedComplexity�
 判断这些相互独立的维度：
 
 - taskKind：纯确认或感谢为 acknowledgement；直接询问事实为 fact；调查原因、解释或优化为 investigation；实际要求比较为 comparison。确认语后还有问题时，按真实问题判断。
-- sceneId：从下面目录选择与当前请求有关的场景，不确定时用 general。被否定的主题、引文、包名、线程名和类名中的片段不决定场景。加载了第二份 Trace 不代表用户每次都在请求对比。
+- sceneId：从下面目录选择与当前请求有关的场景，不确定时用 general。被否定的主题、引文、包名、线程名和类名中的片段不决定场景。两份 Trace 共享同一场景时仍选择具体场景。
+- hasReferenceTrace 为 true 时，未限定单侧的性能提问、场景分析和原因追问默认按 comparison 理解。明确只问某侧、单个选区、概念或确认时遵循原意。对比不自动扩大范围、要求报告或允许新取证。
 - scope：只问具体指标、实体、选区或已有发现的追问是 bounded_question；笼统请求调查一个场景的整体表现是 scene_wide，即使顺带指定要报告的统计指标，也不缩为 bounded_question。仅统计全 Trace 的一个指标仍是 bounded_question；整体调查才扩大范围。诊断深度和范围是两回事。
   询问整个应用、页面或信息流滑动是否流畅，并要求分析卡顿原因或渲染性能，是滑动场景整体调查（scene_wide、investigation、report）。WebView、软件渲染、重渲染、重负载等描述是场景背景。指定单帧、时间段、选区或单一读数的请求继续按其实际范围处理。
 - recommendedComplexity：用 quick 或 full 建议本次调查预算。具体而困难的问题可以需要 full 预算，但仍然只回答该问题。Fast/Full 是用户的预算偏好，不改变交付内容。

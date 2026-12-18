@@ -239,7 +239,11 @@ export class OrchestratorConversationRuntimeAdapter implements ConversationRunti
       this.assertActive(input, state);
       // History questions are registered by the runtime's history reader on every read.
       if (privateKnowledge) registerPrivateAnalysisQueryForEcho(runtimeSessionId, input.query);
+      // Bind the ordered pair to the authorized session, but take pane layout from this turn.
+      const referenceTraceId = input.traceContext.kind === 'attached'
+        ? input.traceContext.referenceTraceId ?? analysisOptions.referenceTraceId : undefined;
       let options: AnalysisOptions = {...analysisOptions, selectionContext: input.selectionContext, analysisMode: 'fast',
+        referenceTraceId, tracePairContext: referenceTraceId ? input.tracePairContext : undefined,
         ...(input.sourceDepth ? {sourceDepth: input.sourceDepth} : {}),
         assistantSurface: 'conversation', conversationTraceAttached: input.traceContext.kind === 'attached', runId: input.runId};
       taskAdmission = ensureRuntimeAdmission(options, {runId: input.runId, sessionId: runtimeSessionId,

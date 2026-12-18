@@ -56,6 +56,7 @@ export interface ConversationRuntimeInput {
   getHistoryTurns?(): readonly AnalysisHistoryTurn[];
   traceContext: ConversationTraceContext;
   selectionContext?: AnalysisOptions['selectionContext'];
+  tracePairContext?: AnalysisOptions['tracePairContext'];
   /** This turn's requested source depth: its own, else the conversation's last one. */
   sourceDepth?: AnalysisOptions['sourceDepth'];
   onUpdate?(update: unknown): void;
@@ -219,16 +220,20 @@ function normalizeTraceContext(
   if (context?.kind !== 'attached') return {kind: 'none'};
   const traceId = context.traceId.trim();
   if (!traceId) throw new ConversationRequestError('INVALID_TRACE_CONTEXT', 'Attached conversation traceId must not be empty');
-  return {kind: 'attached', traceId};
+  const referenceTraceId = context.referenceTraceId?.trim();
+  if (context.referenceTraceId !== undefined && (!referenceTraceId || referenceTraceId === traceId)) {
+    throw new ConversationRequestError('INVALID_TRACE_CONTEXT', 'A comparison requires two distinct traces');
+  }
+  return {kind: 'attached', traceId, ...(referenceTraceId ? {referenceTraceId} : {})};
 }
 
-function traceContextsEqual(
+export function traceContextsEqual(
   left: ConversationTraceContext,
   right: ConversationTraceContext,
 ): boolean {
   return left.kind === right.kind &&
     (left.kind === 'none' || (
-      right.kind === 'attached' && left.traceId === right.traceId
+      right.kind === 'attached' && left.traceId === right.traceId && left.referenceTraceId === right.referenceTraceId
     ));
 }
 
@@ -584,6 +589,7 @@ export class ConversationSessionService {
       },
       traceContext: session.traceContext,
       selectionContext: input.runtimeOptions?.selectionContext,
+      tracePairContext: input.runtimeOptions?.tracePairContext,
       ...(sourceDepth ? {sourceDepth} : {}),
       onActivity: (activity) => {
         if (!this.isCurrentRun(session!, run)) return;

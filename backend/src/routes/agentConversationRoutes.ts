@@ -15,6 +15,7 @@ import {getConversationSessionStore, type ConversationSessionDescriptor} from '.
 import {
   ConversationRequestError,
   ConversationSessionService,
+  traceContextsEqual,
   type ConversationRun,
   type ConversationSession,
   type ConversationTraceContext,
@@ -223,6 +224,11 @@ const conversationSessionService = new ConversationSessionService({
   onRunSettled: settleRun,
 });
 
+function attachedTraceIds(context: ConversationTraceContext): string[] {
+  if (context.kind === 'none') return [];
+  return context.referenceTraceId ? [context.traceId, context.referenceTraceId] : [context.traceId];
+}
+
 async function ensureTraceAccessible(
   req: express.Request,
   res: express.Response,
@@ -286,6 +292,14 @@ async function startConversation(req: express.Request, res: express.Response): P
       return;
     }
     const traceId = typeof req.body?.traceId === 'string' ? req.body.traceId.trim() : '';
+    const referenceTraceId = typeof req.body?.referenceTraceId === 'string' ? req.body.referenceTraceId.trim() : '';
+    if (req.body?.referenceTraceId !== undefined && (!traceId || !referenceTraceId || referenceTraceId === traceId)) {
+      throw new ConversationRequestError('INVALID_TRACE_CONTEXT', 'A comparison requires two distinct traces');
+    }
+    const effectiveTraceContext: ConversationTraceContext = traceId
+      ? {kind: 'attached', traceId, ...(referenceTraceId ? {referenceTraceId} : {})}
+      : previous?.traceContext ?? {kind: 'none'};
+    const attached = effectiveTraceContext.kind === 'attached' ? effectiveTraceContext : undefined;
     const providerId = req.body?.providerId === null
       ? null
       : typeof req.body?.providerId === 'string'
@@ -295,7 +309,8 @@ async function startConversation(req: express.Request, res: express.Response): P
       {outputLanguage: previous?.outputLanguage, codeAwareMode: previous?.codeAwareMode,
         codebaseIds: previous?.codebaseIds, knowledgeSourceIds: previous?.knowledgeSourceIds,
         ...(req.body?.options ?? {}), analysisMode: 'fast'},
-      {endpoint: '/analyze', hasReferenceTraceId: false, ...(traceId ? {traceId} : {})},
+      {endpoint: '/analyze', hasReferenceTraceId: Boolean(attached?.referenceTraceId),
+        traceId: attached?.traceId, referenceTraceId: attached?.referenceTraceId},
     );
     const failureLanguage = options.outputLanguage ?? configuredOutputLanguage();
     const analysisContextAuthorization = authorizeAnalysisContext({
@@ -341,16 +356,7 @@ async function startConversation(req: express.Request, res: express.Response): P
       return;
     }
 
-    const effectiveTraceContext: ConversationTraceContext = traceId
-      ? {kind: 'attached', traceId}
-      : previous?.traceContext ?? {kind: 'none'};
-    if (
-      previous &&
-      (previous.traceContext.kind !== effectiveTraceContext.kind ||
-        (previous.traceContext.kind === 'attached' &&
-          effectiveTraceContext.kind === 'attached' &&
-          previous.traceContext.traceId !== effectiveTraceContext.traceId))
-    ) {
+    if (previous && !traceContextsEqual(previous.traceContext, effectiveTraceContext)) {
       res.status(409).json({
         success: false,
         code: 'CONVERSATION_TRACE_CHANGED',
@@ -358,9 +364,15 @@ async function startConversation(req: express.Request, res: express.Response): P
       });
       return;
     }
-    if (effectiveTraceContext.kind === 'attached') {
-      if (!(await ensureTraceAccessible(req, res, effectiveTraceContext.traceId))) return;
-      if (!(await getTraceProcessorService().getOrLoadTrace(effectiveTraceContext.traceId))) {
+    if (req.body?.options?.tracePairContext !== undefined && !options.tracePairContext) {
+      throw new ConversationRequestError('INVALID_TRACE_CONTEXT', 'Pane identities must match the attached traces');
+    }
+    const traceIds = attachedTraceIds(effectiveTraceContext);
+    for (const id of traceIds) {
+      if (!(await ensureTraceAccessible(req, res, id))) return;
+    }
+    for (const id of traceIds) {
+      if (!(await getTraceProcessorService().getOrLoadTrace(id))) {
         res.status(404).json({
           success: false,
           code: 'TRACE_NOT_UPLOADED',
@@ -377,6 +389,7 @@ async function startConversation(req: express.Request, res: express.Response): P
       knowledgeSourceIds: options.knowledgeSourceIds,
       sourceDepth: options.sourceDepth,
       selectionContext: options.selectionContext,
+      tracePairContext: options.tracePairContext,
       analysisContextFingerprint,
     };
     const quotaDecision = evaluateAnalysisRunQuota(requestContext, {
@@ -532,8 +545,9 @@ async function readAuthorizedConversationMetadata(req: express.Request, res: exp
     catch (error) { if (mutation && live) conversationSessionService.discardPendingContext(live); throw error; }
   };
   assertMetadataCurrent();
-  if (metadata.traceContext.kind === 'attached' &&
-    !(await ensureTraceAccessible(req, res, metadata.traceContext.traceId))) return undefined;
+  for (const id of attachedTraceIds(metadata.traceContext)) {
+    if (!(await ensureTraceAccessible(req, res, id))) return undefined;
+  }
   // Recheck after the awaited access lookup, before loading any history or creating an SDK adapter.
   assertMetadataCurrent();
   const provider = getProviderService();

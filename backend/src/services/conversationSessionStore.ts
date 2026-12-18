@@ -76,7 +76,10 @@ function projectedDescriptor(input: ConversationSessionDescriptor): Conversation
     analysisContextFingerprint: input.analysisContextFingerprint,
     ...(parseRuntimeMigrationContinuityNote(input.runtimeMigration)
       ? {runtimeMigration: parseRuntimeMigrationContinuityNote(input.runtimeMigration)} : {}),
-    traceContext: input.traceContext.kind === 'attached' ? {kind: 'attached', traceId: input.traceContext.traceId} : {kind: 'none'},
+    traceContext: input.traceContext.kind === 'attached' ? {
+      kind: 'attached', traceId: input.traceContext.traceId,
+      ...(input.traceContext.referenceTraceId ? {referenceTraceId: input.traceContext.referenceTraceId} : {}),
+    } : {kind: 'none'},
     outputLanguage: input.outputLanguage, codeAwareMode: input.codeAwareMode,
     codebaseIds: input.codebaseIds ? [...input.codebaseIds] : undefined,
     knowledgeSourceIds: input.knowledgeSourceIds ? [...input.knowledgeSourceIds] : undefined,
@@ -121,7 +124,12 @@ export class ConversationSessionStore {
       !parsed.lastRun?.runId || !Number.isSafeInteger(parsed.lastRun.turnIndex) || parsed.lastRun.turnIndex < 0 ||
       !Number.isFinite(parsed.lastRun.startedAt) || !parsed.providerSnapshotHash || !isRecordedRuntimeKind(parsed.runtimeKind) ||
       (parsed.providerId !== null && typeof parsed.providerId !== 'string') ||
-      !parsed.analysisContextFingerprint || !['none', 'attached'].includes(parsed.traceContext?.kind)) {
+      !parsed.analysisContextFingerprint || !['none', 'attached'].includes(parsed.traceContext?.kind) ||
+      (parsed.traceContext.kind === 'attached' && (
+        typeof parsed.traceContext.traceId !== 'string' || !parsed.traceContext.traceId.trim() ||
+        (parsed.traceContext.referenceTraceId !== undefined && (
+          typeof parsed.traceContext.referenceTraceId !== 'string' || !parsed.traceContext.referenceTraceId.trim() ||
+          parsed.traceContext.referenceTraceId.trim() === parsed.traceContext.traceId.trim()))))) {
       throw new Error('conversation_recovery_descriptor_invalid');
     }
     return projectedDescriptor(parsed);
