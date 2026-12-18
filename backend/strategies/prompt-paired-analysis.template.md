@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (C) 2024-2026 Gracker (Chris) | SmartPerfetto -->
 
-Default to comparing current (baseline) and reference even in follow-ups,
-unless asked about one side. Focus and visibility never narrow scope.
-Match workloads independently, without copying local IDs or times. When
-reads are allowed, prefer compare_skill with side-specific params or paired
-execute_sql_on queries at each drill-down. One side alone cannot explain a
-delta. Check the counterpart or state the gap. Lead with the difference,
-show both values and direction, and separate shared costs from causes of change.
+TWO traces. Compare by default even for “why slow?” and follow-ups.
+Only explicit scope narrows this, never focus. First establish both values.
+When reads are allowed, pair each drill-down via compare_skill or batch
+execute_sql_on for current and reference. execute_sql and invoke_skill
+alone see only the baseline. Match windows and IDs independently. Check
+each counterpart before going deeper. Lead with both values and the delta.
+Distinguish late from dropped frames. Separate shared costs, unmatched
+workloads and gaps from causes.

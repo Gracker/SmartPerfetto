@@ -190,7 +190,6 @@ function buildTypedTurnSystemPromptParts(
 
   push(1, 'turn_protocol', requiredAsset('prompt-turn-policy'));
   push(1, 'answer_guidance', requiredAsset('prompt-answer-guidance'));
-  if (context.comparison) push(1, 'paired_analysis', requiredAsset('prompt-paired-analysis'));
   if (intent.status === 'resolved' && (intent.taskKind === 'investigation' || intent.taskKind === 'fact') &&
       strategy?.entrySkill?.id === 'scrolling_analysis') {
     push(1, 'scrolling_delivery', requiredAsset('prompt-scrolling-delivery'));
@@ -362,6 +361,10 @@ function buildTypedTurnSystemPromptParts(
     push(3, 'scene_default_detail', `${JSON.stringify({context: 'scene_default_detail', detailRef: defaultDetail.ref,
       title: defaultDetail.title})}\n${stripTemplateComments(defaultDetail.content)}`, true);
   }
+
+  // Bind this turn's scope after the scene recipe, focus app and history.
+  // Otherwise long single-trace examples can bury the paired tool contract.
+  if (context.comparison) push(4, 'paired_analysis', requiredAsset('prompt-paired-analysis'));
 
   const droppedLabels: string[] = [];
   const truncatedLabels: string[] = [];

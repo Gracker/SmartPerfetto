@@ -401,6 +401,31 @@ export class TraceProcessorLeaseStore {
     return this.getLeaseById(scope, lease.id)!;
   }
 
+  // Only the owning page can retire a dedicated viewer. Remove its holder
+  // even while RPC drains: the next sweep then needs no heartbeat timeout.
+  closeIsolatedViewer(
+    scope: EnterpriseRepositoryScope,
+    leaseId: string,
+    identity: {userId: string; windowId?: string},
+    isPrivate: (lease: TraceProcessorLeaseRecord) => boolean,
+    isBusy: (lease: TraceProcessorLeaseRecord) => boolean,
+  ): TraceProcessorLeaseRecord | null {
+    if (!identity.windowId?.trim()) return null;
+    return this.db.transaction(() => {
+      const lease = this.getLeaseById(scope, leaseId);
+      if (!lease || lease.mode !== 'isolated' || lease.state !== 'active'
+        || lease.holders.length !== 1 || isPrivate(lease)) return null;
+      const [holder] = lease.holders;
+      if (holder.holderType !== 'frontend_http_rpc'
+        || holder.windowId !== identity.windowId || holder.metadata?.userId !== identity.userId
+        || holder.holderRef !== frontendHolderRef(identity)) return null;
+
+      const idle = this.releaseHolder(scope, leaseId, holder.holderType, holder.holderRef);
+      if (idle.holders.length || isBusy(idle)) return null;
+      return this.beginDraining(scope, leaseId);
+    }).immediate();
+  }
+
   releaseHolder(
     scope: EnterpriseRepositoryScope,
     leaseId: string,

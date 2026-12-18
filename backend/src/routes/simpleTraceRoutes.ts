@@ -1290,6 +1290,7 @@ router.post(
         lease = store.markStarting(scope, lease.id);
       }
       await tps.ensureProcessorForLease(id, lease.id, lease.mode, scope);
+      if (res.destroyed) throw new Error('Viewer disconnected during startup');
       if (lease.state === 'starting') {
         lease = store.markReady(scope, lease.id);
       }
@@ -1342,6 +1343,7 @@ router.post(
           acquisition.lease.mode,
         );
       }
+      if (res.destroyed) return;
       if (error instanceof TraceProcessorAdmissionError) {
         return res.status(503).json({
           success: false,
@@ -1359,6 +1361,28 @@ router.post(
         logLabel: '[Traces] Open isolated viewer error',
       }, error);
     }
+  },
+);
+
+router.post(
+  '/leases/:leaseId/close-viewer',
+  requireTracePermission('trace:read', 'Closing a trace viewer requires trace:read permission'),
+  (req, res) => {
+    const context = requireRequestContext(req);
+    const tps = getTraceProcessorService();
+    const released = getTraceProcessorLeaseStore().closeIsolatedViewer(
+      leaseScopeFromContext(context),
+      String(req.params.leaseId),
+      context,
+      lease => isPrivateAnalysisLease(lease) || tps.isPrivateAnalysisProcessorKey(
+        traceProcessorProcessorKey(lease.traceId, lease.id, lease.mode)),
+      lease => tps.isLeaseProcessorBusy(lease.traceId, lease.id, lease.mode),
+    );
+    if (released?.state === 'released') {
+      tps.cleanupLeaseProcessor(released.traceId, released.id, released.mode);
+    }
+    // Idempotent, including for absent leases or a different page owner.
+    return res.sendStatus(204);
   },
 );
 

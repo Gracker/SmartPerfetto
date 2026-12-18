@@ -92,6 +92,7 @@ let fakeTraceProcessorService: {
   isPrivateAnalysisProcessorKey: jest.Mock;
   registerStoredTrace: jest.Mock;
   ensureProcessorForLease: jest.Mock;
+  isLeaseProcessorBusy: jest.Mock;
   cleanupLeaseProcessor: jest.Mock;
   getAllTraces: jest.Mock;
   deleteTrace: jest.Mock;
@@ -408,6 +409,7 @@ beforeEach(async () => {
       status: 'ready',
     })),
     ensureProcessorForLease: jest.fn(async () => ({status: 'ready'})),
+    isLeaseProcessorBusy: jest.fn(() => false),
     cleanupLeaseProcessor: jest.fn(() => false),
     getAllTraces: jest.fn(() => []),
     deleteTrace: jest.fn(async () => undefined),
@@ -592,6 +594,73 @@ describe('enterprise trace metadata routes', () => {
       {roles: 'unprivileged', scopes: 'trace:write'},
     );
     expect(denied.status).toBe(403);
+  });
+
+  it('cleans up when the pane is removed while its processor is starting', async () => {
+    const scope = {tenantId: 'tenant-a', workspaceId: 'workspace-a', userId: 'user-a'};
+    const traceId = 'interrupted-viewer';
+    const file = path.join(dataDir, scope.tenantId, scope.workspaceId, 'traces', traceId + '.trace');
+    await fs.mkdir(path.dirname(file), {recursive: true});
+    await fs.writeFile(file, 'x');
+    await writeTraceMetadata({id: traceId, filename: 'viewer.trace', size: 1, status: 'ready',
+      uploadedAt: new Date().toISOString(), path: file, ...scope});
+    const app = express();
+    let disconnect!: () => void;
+    app.use('/api/traces', (_req, res, next) => {
+      disconnect = () => res.destroy();
+      next();
+    }, traceRoutes);
+    const server = await loopbackServers.listen(app);
+    fakeTraceProcessorService.ensureProcessorForLease.mockImplementationOnce(async () => disconnect());
+    await expect(scopedSsoHeaders(request(server).post(`/api/traces/${traceId}/viewer`),
+      {windowId: 'discarded'})).rejects.toMatchObject({code: 'ECONNRESET'});
+    const leaseId = fakeTraceProcessorService.ensureProcessorForLease.mock.calls[0][1] as string;
+    expect(getTraceProcessorLeaseStore().getLeaseById(scope, leaseId)).toMatchObject({state: 'failed', holders: []});
+    expect(fakeTraceProcessorService.cleanupLeaseProcessor).toHaveBeenCalledWith(traceId, leaseId, 'isolated');
+    expect(fakeTraceProcessorService.exposeNativePort).not.toHaveBeenCalled();
+  });
+
+  it('closes only the owning isolated viewer and lets in-flight RPC finish', async () => {
+    const app = await makeWorkspaceApp();
+    const scope = {tenantId: 'tenant-a', workspaceId: 'workspace-a', userId: 'user-a'};
+    const traceId = 'close-viewer';
+    await writeTraceMetadata({id: traceId, filename: 'close.trace', size: 1,
+      uploadedAt: new Date().toISOString(), status: 'ready', ...scope});
+    const store = getTraceProcessorLeaseStore();
+    const windowId = 'viewer-window';
+    const acquire = (mode: 'isolated' | 'shared') => {
+      const lease = store.acquireHolder(scope, traceId, {
+        holderType: 'frontend_http_rpc', holderRef: frontendHolderRef({...scope, windowId}),
+        windowId, metadata: {userId: scope.userId},
+      }, {mode});
+      store.markStarting(scope, lease.id);
+      return store.markReady(scope, lease.id);
+    };
+    const close = (id: string, options = {}) => scopedSsoHeaders(
+      request(app).post(`/api/workspaces/workspace-a/traces/leases/${id}/close-viewer`),
+      {windowId, ...options},
+    ).expect(204);
+    const viewer = acquire('isolated');
+    const shared = acquire('shared');
+    await close(shared.id);
+    await close(viewer.id, {windowId: 'other'});
+    await close(viewer.id, {userId: 'user-b'});
+    fakeTraceProcessorService.isPrivateAnalysisProcessorKey.mockReturnValueOnce(true);
+    await close(viewer.id);
+    expect(store.getLeaseById(scope, shared.id)).toEqual(shared);
+    expect(store.getLeaseById(scope, viewer.id)).toEqual(viewer);
+    expect(fakeTraceProcessorService.cleanupLeaseProcessor).not.toHaveBeenCalled();
+    await close(viewer.id);
+    await close(viewer.id);
+    expect(store.getLeaseById(scope, viewer.id)?.state).toBe('released');
+    expect(fakeTraceProcessorService.cleanupLeaseProcessor).toHaveBeenCalledWith(traceId, viewer.id, 'isolated');
+
+    const busy = acquire('isolated');
+    fakeTraceProcessorService.isLeaseProcessorBusy.mockReturnValueOnce(true);
+    await close(busy.id);
+    expect(store.getLeaseById(scope, busy.id)).toMatchObject({state: 'idle', holders: []});
+    expect(fakeTraceProcessorService.cleanupLeaseProcessor).toHaveBeenCalledTimes(1);
+    expect(store.sweepExpired(Date.now(), () => true).releasedLeases.map(l => l.id)).toContain(busy.id);
   });
 
   it('reports a ready page-scoped lease without refreshing its lifetime', async () => {

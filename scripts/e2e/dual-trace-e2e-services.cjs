@@ -113,8 +113,8 @@ async function getAvailablePort() {
 }
 
 async function configureServices(workspace, providerOptions) {
-  const provider =
-    typeof providerOptions === 'string'
+  const isStub = typeof providerOptions === 'string';
+  const provider = isStub
       ? {
           baseUrl: `${providerOptions}/v1`,
           apiKey: DUMMY_OPENAI_API_KEY,
@@ -154,7 +154,9 @@ async function configureServices(workspace, providerOptions) {
     OPENAI_MAX_TURNS: provider.maxTurns,
     OPENAI_FULL_PER_TURN_MS: 120_000,
     OPENAI_QUICK_PER_TURN_MS: 120_000,
-    OPENAI_CLASSIFIER_TIMEOUT_MS: 1_000,
+    // Only the local stub has a one-second classifier. Real providers need
+    // the normal runtime deadline to resolve the scene and comparison intent.
+    ...(isStub ? {OPENAI_CLASSIFIER_TIMEOUT_MS: 1_000} : {}),
     PROVIDER_DATA_DIR_OVERRIDE: workspace.providerDir,
     SMARTPERFETTO_BACKEND_DATA_DIR: workspace.backendDataDir,
     SMARTPERFETTO_BACKEND_LOG_DIR: workspace.backendLogDir,

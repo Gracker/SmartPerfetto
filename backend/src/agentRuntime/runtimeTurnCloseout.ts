@@ -62,6 +62,16 @@ interface ToolExcerpt {
   omittedValues?: number;
 }
 
+// Only the projected result identifies a side. Arguments, call order and
+// tool narration cannot establish that a particular trace returned rows.
+function pairedSqlSide(entry: ToolExcerpt): 'current' | 'reference' | undefined {
+  if (entry.toolName !== 'execute_sql_on' || entry.state !== 'returned' ||
+      entry.resultFacts?.success !== true) return undefined;
+  const data = entry.returnedData as Record<string, unknown> | undefined;
+  if (!Array.isArray(data?.rows) || !data.rows.length) return undefined;
+  return data.traceSide === 'current' || data.traceSide === 'reference' ? data.traceSide : undefined;
+}
+
 /**
  * Ephemeral, returned-data excerpts from this run. This is deliberately neither
  * SDK history nor a verification store, and must not be logged or persisted.
@@ -78,18 +88,24 @@ export function createRuntimeTurnCloseoutTape(options: {maxBytes?: number} = {})
   const exceedsBudget = () => entries.size > 32 || Buffer.byteLength(JSON.stringify(envelope())) > maxBytes;
   const trim = () => {
     if (!exceedsBudget()) return;
-    // Preserve a recent usable result and diagnostic status per tool before
-    // falling back to FIFO. Distinct SQL queries may still be omitted.
+    // Preserve the opening measurements as well as the latest drill-down
+    // from each pane. A long investigation can otherwise evict one side
+    // entirely. All excerpts remain subject to the same hard size limits.
     const records = [...entries.values()];
+    const first = new Map<string, ToolExcerpt>();
     const latest = new Map<string, ToolExcerpt>();
     for (const entry of records) {
       const usable = entry.state === 'returned' && entry.returnedData !== undefined && entry.resultFacts?.success !== false;
-      latest.set(`${entry.toolName}:${usable ? 'data' : 'status'}`, entry);
+      const side = pairedSqlSide(entry);
+      if (side && !first.has(side)) first.set(side, entry);
+      latest.set(`${entry.toolName}:${side ?? (usable ? 'data' : 'status')}`, entry);
     }
+    const opening = new Set(first.values());
     const representatives = new Set(latest.values());
     const evictionOrder = [
-      ...records.filter(row => !representatives.has(row)),
-      ...records.filter(row => representatives.has(row)),
+      ...records.filter(row => !representatives.has(row) && !opening.has(row)),
+      ...records.filter(row => representatives.has(row) && !opening.has(row)),
+      ...opening,
     ];
     for (const entry of evictionOrder) {
       entries.delete(entry.toolCallId);

@@ -99,8 +99,10 @@ test('browser E2E isolates the selected provider credential and preserves the de
     assert.equal(services.backendEnvironment.OPENAI_AGENTS_PROTOCOL, 'chat_completions');
     assert.equal(services.backendEnvironment.SMARTPERFETTO_AGENT_RUNTIME, undefined);
     assert.equal(services.backendEnvironment.OPENAI_LIGHT_MODEL, real.lightModel);
+    assert.equal(services.backendEnvironment.OPENAI_CLASSIFIER_TIMEOUT_MS, undefined);
     assert.equal(services.backendEnvironment.DEEPSEEK_API_KEY, undefined);
     const children = childEnvironments(workspace, services, real.baseUrl);
+    assert.equal(children.backend.OPENAI_CLASSIFIER_TIMEOUT_MS, undefined);
     for (const environment of [children.frontend, children.playwright]) {
       assert.equal(environment.OPENAI_API_KEY, undefined);
       assert.equal(environment.GLM_API_KEY, undefined);
@@ -111,6 +113,7 @@ test('browser E2E isolates the selected provider credential and preserves the de
     assert.equal(stub.backendEnvironment.OPENAI_MODEL, 'smartperfetto-e2e-hang');
     assert.equal(stub.backendEnvironment.OPENAI_MAX_OUTPUT_TOKENS, '1024');
     assert.equal(stub.backendEnvironment.OPENAI_MAX_TURNS, '5');
+    assert.equal(stub.backendEnvironment.OPENAI_CLASSIFIER_TIMEOUT_MS, '1000');
   } finally {
     fs.rmSync(directory, {recursive: true, force: true});
   }

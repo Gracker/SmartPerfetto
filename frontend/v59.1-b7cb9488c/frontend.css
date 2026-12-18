@@ -10712,6 +10712,23 @@ tr.detail-row .expanded-empty.compact .empty-sections {
     display: none;
   }
 }
+@container ai-trace-pane (max-width: 205px) {
+  .ai-trace-pair-pane-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 4px 2px;
+  }
+  .ai-trace-pair-pane-actions {
+    grid-column: 1;
+    grid-row: 3;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .ai-trace-pair-icon-btn,
+  .ai-trace-pair-upload.is-compact {
+    width: 22px;
+    padding: 0;
+  }
+}
 .ai-trace-pair-viewport {
   position: relative;
   display: flex;
@@ -10848,6 +10865,13 @@ tr.detail-row .expanded-empty.compact .empty-sections {
 
 .layout-vertical .ai-trace-pair-splitter {
   cursor: row-resize;
+}
+
+.ai-trace-pair-body .ai-trace-pair-splitter[aria-disabled=true] {
+  cursor: default;
+}
+.ai-trace-pair-body .ai-trace-pair-splitter[aria-disabled=true] .ai-trace-pair-splitter-handle {
+  visibility: hidden;
 }
 
 .ai-trace-pair-splitter-handle {

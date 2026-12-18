@@ -226,6 +226,35 @@ describe('runtime closeout returned-data tape', () => {
     });
   });
 
+  it('keeps the first measurements and recent detail from both panes under pressure', async () => {
+    const tape = createRuntimeTurnCloseoutTape({maxBytes: 4096});
+    const record = (toolCallId: string, traceSide: string, rows: unknown[], success = true) =>
+      tape.observe({...invocation, toolName: 'execute_sql_on', toolCallId, phase: 'completed',
+        result: createRuntimeToolResult({success: true, traceSide, rows}, {facts: {success}})});
+    await record('failed', 'current', [[-1]], false);
+    await record('empty', 'reference', []);
+    await record('oversized', 'reference', Array(16).fill('z'.repeat(1000)));
+    expect(readPromptData(tape.buildPrompt(question)).entries.find(e => e.toolCallId === 'oversized'))
+      .toMatchObject({omittedValues: 1});
+    await record('right', 'reference', [[301.84]]);
+    await record('left', 'current', [[1338.65]]);
+    await record('detail', 'reference', [[91]]);
+    for (let i = 0; i < 91; i++) {
+      await record(`detail-${i}`, 'current', [[i, 'x'.repeat(900)]]);
+    }
+    const data = readPromptData(tape.buildPrompt(question));
+    expect(Buffer.byteLength(JSON.stringify(data))).toBeLessThanOrEqual(4096);
+    expect(data.omittedCalls + data.entries.length).toBe(97);
+    expect(data.verified).toBe(false);
+    expect(data.entries.map(e => e.toolCallId)).toEqual(expect.arrayContaining([
+      'right', 'left', 'detail', 'detail-90',
+    ]));
+    expect(data.entries.find(e => e.toolCallId === 'right')?.returnedData)
+      .toMatchObject({traceSide: 'reference', rows: [[301.84]]});
+    expect(data.entries.find(e => e.toolCallId === 'left')?.returnedData)
+      .toMatchObject({traceSide: 'current', rows: [[1338.65]]});
+  });
+
   it('bounds the retained call count and explicitly records discarded calls', async () => {
     const tape = createRuntimeTurnCloseoutTape();
     for (let i = 0; i < 50; i++) {

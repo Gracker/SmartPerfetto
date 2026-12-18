@@ -475,7 +475,9 @@ describe('typed turn prompt assembly', () => {
     }, conversationSummary: 'prior context '.repeat(20_000)};
     const parts = buildSystemPromptParts(context, 2_000);
     expect(estimatePromptTokens(parts.fullPrompt)).toBeLessThanOrEqual(2_000);
-    expect(parts.segments.find(segment => segment.label === 'paired_analysis')?.content).toBe('Compare both traces throughout.');
+    expect(parts.segments[parts.segments.length - 1]).toMatchObject({label: 'paired_analysis',
+      content: 'Compare both traces throughout.', droppable: false, truncatable: false});
+    expect(parts.volatileSuffix.endsWith('Compare both traces throughout.')).toBe(true);
     expect(segmentData(parts, 'comparison_identity')).toMatchObject({referenceTraceId: 'reference-id',
       capabilityProbeStatus: capabilityProbeStatus ?? 'not_checked', tracePairContext: {panes: [
         {side: 'top', traceSide: 'current', traceId: 'current-id', traceFingerprint: 'current-fingerprint'},
@@ -483,6 +485,16 @@ describe('typed turn prompt assembly', () => {
       ]}});
     expect(parts.droppedLabels).toContain('comparison_details');
     expect(segmentData(parts, 'conversation_context')).toMatchObject({truncated: true});
+  });
+
+  it('keeps the active comparison after scene details even for an unqualified investigation', () => {
+    const context = investigationFixture({taskKind: 'investigation', scope: 'scene_wide', evidenceAccess: 'read_new'});
+    const single = buildSystemPromptParts(context);
+    const paired = buildSystemPromptParts({...context,
+      comparison: {referenceTraceId: 'reference-id', commonCapabilities: []}});
+    expect(single.fullPrompt).not.toContain('Compare both traces throughout.');
+    expect(paired.fullPrompt.endsWith('Compare both traces throughout.')).toBe(true);
+    expect(segmentData(paired, 'turn_policy')).toEqual(segmentData(single, 'turn_policy'));
   });
 
   it('fails closed when required identity cannot fit instead of truncating trace IDs', () => {
