@@ -191,6 +191,12 @@ explicit dual-view exit, page-trace unload, or workspace switch destroys them;
 reopening creates them again. A new baseline or comparison trace reloads only
 the corresponding side.
 
+### Event diff and timeline navigation
+
+Queries start when the user opens Event diff. Each same-origin dual viewer exposes fixed read-only process, group and sample queries plus navigation on its current document. The parent checks the workspace, backend, role, trace ID and connection. Reconnection, replacement or swapping invalidates old results. Closing or cancelling discards pending results without interrupting the shared viewer engine. Filters, drill-down and snapshots are local to the panel and are neither persisted in chat nor automatically sent to the model.
+
+Each side uses its own half-open window for completed named slices. Process filters cover process tracks and their thread tracks. Process and parent slice IDs stay local to each trace. Durations are clipped to the window and instants count by start time. Above 50,000 names on either side, users narrow the scope or query by name to avoid false unmatched rows from truncation. Deltas use comparison minus baseline. Missing values stay missing. Navigation uses the same scope to fetch the longest occurrence, breaking ties by lowest slice ID. If the track cannot be selected, the viewer focuses on the time interval and the panel reports the fallback.
+
 ## AI Panel Context Contract
 
 When `referenceTraceId` exists, the frontend sends `tracePairContext` with the

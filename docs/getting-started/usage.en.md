@@ -148,6 +148,14 @@ launch. Which operations ran more often and which took longer per call? Show
 one interval for each.” Use “only the right pane” to narrow the scope. Deltas
 are comparison minus baseline, so swapping reverses their sign.
 
+Once both traces connect, open **Event diff** in the workspace toolbar. You can inspect the data without sending a message.
+
+1. Select the process on each side. Zoom each timeline to the operation you want to compare, then click **Visible range**. The two ranges stay fixed as you navigate. Click again to capture new ranges.
+2. Search by name and switch between total time, count, mean and maximum. For example, a 16 ms increase across four calls with an unchanged count means each call took 4 ms longer on average. Use **Baseline only** or **Comparison only** to check for missing or additional work.
+3. Click a name to select the longest occurrence on each timeline, or click a value to navigate just one side. **Children** compares the direct children of the two selected occurrences. Use the back arrow in the header to go up one level.
+
+The table matches completed, named slices by exact name and clips durations to each captured window. The two longest samples can come from different threads or phases. Check them on the timelines.
+
 Before treating an unmatched item as a change, check capture coverage, event
 definitions and the corresponding windows, then look it up by name on both
 sides. Filters can hide a counterpart. Nested and concurrent work can overlap,
