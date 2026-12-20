@@ -51,6 +51,14 @@ describe('formatToolResultNarration', () => {
     expect(formatToolResultNarration({toolName: 'invoke_skill', result})).toBe('');
     expect(isPolicyRefusalResult(result)).toBe(false);
   });
+  it('reports matching coverage without claiming that unmatched groups are new or gone', () => {
+    const result = mcpResult({success: true, trace: 'both', comparison: {
+      matched: {count: 2}, currentOnly: {count: 0}, referenceOnly: {count: 3, rows: [{key: ['secret']}]},
+    }});
+    const text = formatToolResultNarration({toolName: 'execute_sql_on', result});
+    expect(text).toBe('两侧匹配 2 组，基线另有 0 组、对比侧另有 3 组待核对');
+  });
+
   it('says nothing for a SQL query that returned rows', () => {
     // The dispatch line already stated what the query is for; a row count does
     // not tell the reader whether it worked out.

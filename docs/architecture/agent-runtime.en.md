@@ -842,6 +842,15 @@ silently downgrade to single-trace mode or switch to a different reference
 trace. Restore must read and write the provider/runtime identity with the
 comparison identity.
 
+For a live trace pair, the shared MCP server stores per-side Skill tables
+before emitting envelopes. A wide catalog can use `scopeEntryIndexes` to
+point to identical entries on the same side and retrieve columns from the
+original artifact. `pairedSkill.ts` aligns observed table schemas only.
+`pairedSql.ts` compares returned groups on explicit keys. Its deltas are
+derived from the two source tables and do not create another evidence source.
+The runtime keeps early and recent paired measurements in its bounded
+closeout context. Snapshot comparisons stay independent.
+
 ## Platform Boundaries
 
 - Source runs and the npm CLI require Node.js `>=24 <25`.

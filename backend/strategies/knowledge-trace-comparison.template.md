@@ -19,7 +19,18 @@ In SmartPerfetto raw-trace tools, current is the baseline and reference is the
 comparison role; physical left/right/top/bottom comes from the supplied mapping.
 compare_skill accepts currentParams/referenceParams for distinct windows and
 identities. execute_sql and invoke_skill use current; execute_sql_on selects a
-side explicitly. A tool on one side does not collect evidence from both.
+side or compares both. A tool on one side does not collect evidence from both.
+For detail use trace="both", keys=["phase","name"], metrics=["total_ms","calls",
+"avg_ms","max_ms"] with matching SQL aliases. Use keys=[] for scalar aggregates.
+Override referenceSql for reference-local selectors. Group before comparing,
+without separate top-N limits. Match semantic groups, never raw local IDs,
+timestamps or rank. Check totals against the window and account for overlap.
+For frame status compare the same population using present_type. Count all
+Late Present frames including Buffer Stuffing. Report App Deadline Missed,
+hybrid counts and observed gaps separately. They answer different questions.
+Use * for GLOB wildcards and % for LIKE. Inspect the largest matched changes and both one-sided lists. Trace a change
+back to an instance, its parent and the corresponding interval on the other
+side when relevant. A missing group is not a measured zero.
 compare_skill aligns steps, not rows: a bounded ranking can omit on one side
 an item present on the other. Before calling an item new or gone, request it
 by name on both sides (for heap dumps, `class_names`). Only an explicit zero

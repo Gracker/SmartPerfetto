@@ -564,6 +564,12 @@ Raw trace comparison session 还必须持久化 `referenceTraceId`、`comparison
 也不能静默切到另一个 reference trace；恢复时 provider/runtime identity 必须按
 comparison identity 读写。
 
+实时双 Trace 的共享 MCP 服务先为每侧存储 Skill 表，再发出数据事件。目录过大时，
+`scopeEntryIndexes` 指向同一侧内容完全相同的范围记录，列名保留在原始明细里。
+`pairedSkill.ts` 仅匹配有观测值的表结构。`pairedSql.ts` 按显式键对齐查询返回的分组，
+差值从两侧原始表计算，不新增独立证据源。分析收尾时在有限上下文内保留早期和最近
+的配对测量。已保存分析结果的对比流程独立运行。
+
 ## 发布与平台边界
 
 - 源码和 npm CLI 要求 Node.js `>=24 <25`。

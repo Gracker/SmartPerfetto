@@ -376,6 +376,10 @@ export function formatToolCallNarration(
       const trace = normalizeTraceSource(readString(args.trace) || readString(args.traceSide));
       const sql = readString(args.sql);
       const intent = sqlIntent(sql, language);
+      if (args.trace === 'both') {
+        return shorten(localize(language, `对比两侧分组数据：${intent}`,
+          `Compare groups on both traces: ${intent}`), MAX_SQL_MESSAGE_CHARS);
+      }
       const traceLabel = comparisonTraceLabel(trace, language, options);
       return shorten(
         localize(language, `执行对比 SQL：在${traceLabel}${intent}，验证两条 Trace 的差异`, `Run comparison SQL on the ${traceLabel}: ${intent}; verify trace differences`),
@@ -1223,6 +1227,16 @@ export function formatToolResultNarration(input: ToolResultNarrationInput): stri
   switch (toolName) {
     case 'execute_sql':
     case 'execute_sql_on': {
+      if (toolName === 'execute_sql_on' && body.trace === 'both') {
+        const groups = asRecord(body.comparison);
+        const matched = readCount(asRecord(groups.matched).count);
+        const baseline = readCount(asRecord(groups.currentOnly).count);
+        const comparison = readCount(asRecord(groups.referenceOnly).count);
+        if (matched === undefined || baseline === undefined || comparison === undefined) return '';
+        return localize(language,
+          `两侧匹配 ${matched} 组，基线另有 ${baseline} 组、对比侧另有 ${comparison} 组待核对`,
+          `Matched ${matched} groups. Unmatched results include ${baseline} baseline and ${comparison} comparison groups.`);
+      }
       // The dispatch line already said what the query is for. A row count does
       // not tell the reader whether it worked out — an empty result does, and
       // it is the case that forces the model to change approach.

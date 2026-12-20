@@ -332,6 +332,7 @@ function isCompleteAnalysisReceipt(value: unknown): value is AnalysisReceipt {
 const PRIVATE_ENVELOPE_FORBIDDEN_KEYS = new Set([
   'sql',
   'rawsql',
+  'referencesql',
   'executablesql',
   'query',
   'queryreview',

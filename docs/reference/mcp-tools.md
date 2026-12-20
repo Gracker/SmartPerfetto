@@ -169,11 +169,25 @@ GitNexus 是独立的第三方可选工具，其[官方项目](https://github.co
 
 | Tool | 作用 |
 |---|---|
-| `execute_sql_on` | 在基线或对比 trace 上执行 SQL；兼容参数值为 current/reference。其摘要结果把带行号的 `sampleRows` 与 `rowShape: "indexed_rows@1"` 放在 `summary` 内 |
-| `compare_skill` | 对基线/对比并行执行同一 Skill；兼容角色为 current/reference |
+| `execute_sql_on` | 用 `current` 或 `reference` 查询一侧，用 `both` 对比分组。单侧摘要在 `summary` 内保留带行号的 `sampleRows` 和 `rowShape: "indexed_rows@1"` |
+| `compare_skill` | 两侧执行相同 Skill。每侧的步骤摘要在权限允许时提供有限预览，存储后提供各自的明细 ID |
 | `get_comparison_context` | 获取 trace pair 元数据、左右/上下窗格映射和 comparison context |
 
 Comparison 工具只在请求包含 `referenceTraceId` 且 comparison context 可用时注册。Raw trace comparison 和 analysis-result comparison 都应复用共享 evidence/report contract，避免 CLI-only 或 frontend-only 的私有输出。
+
+使用 `execute_sql_on(trace="both")` 时，在工作区执行只读查询。`keys` 指定最多六个分组列，
+单行汇总用空数组。`metrics` 指定一至八个数值列。例如按 `name` 分组，查询
+`SUM(dur)/1e6 AS total_ms` 和 `COUNT(*) AS calls`，传入 `metrics=["total_ms","calls"]`。
+两侧进程或时间窗不同时，用 `referenceSql` 覆盖对比侧查询，保持同一口径和别名。
+`original_trace` 或 `summary` 仍按侧单独调用。
+
+工具先匹配查询返回的全部分组，再按首个指标的差值绝对值排序。`matched` 按指标顺序列出
+双方数值及对比减基线的差。`currentOnly` 和 `referenceOnly` 按各自首个指标的绝对值排序。
+若其他指标绝对值排名前三的非零差异未出现在首列预览中，
+`additionalLeaders` 在字节预算内补充这些行。每组标明总数和省略数。用每侧从零开始的原行号和对应的明细 ID 调用 `fetch_artifact`
+可以回查原值。未匹配只表示另一份查询没有返回该键。外层 `LIMIT`、重复键、缺列或单侧超过
+50,000 组时不做差，可调整过滤范围或分组粒度后重试。若数值或差超出安全精度，
+整次对齐失败。子查询里可以用 `LIMIT` 选取业务窗口，不能依靠已截断的子查询证明另一侧没有某事件。
 
 ## 工具使用优先级
 

@@ -64,10 +64,15 @@ interface ToolExcerpt {
 
 // Only the projected result identifies a side. Arguments, call order and
 // tool narration cannot establish that a particular trace returned rows.
-function pairedSqlSide(entry: ToolExcerpt): 'current' | 'reference' | undefined {
+function pairedSqlSide(entry: ToolExcerpt): 'current' | 'reference' | 'both' | undefined {
   if (entry.toolName !== 'execute_sql_on' || entry.state !== 'returned' ||
       entry.resultFacts?.success !== true) return undefined;
   const data = entry.returnedData as Record<string, unknown> | undefined;
+  if (data?.trace === 'both') {
+    const groups = data.comparison as Record<string, {rows?: unknown[]}> | undefined;
+    const rows = groups?.matched?.rows;
+    return Array.isArray(rows) && rows.length ? 'both' : undefined;
+  }
   if (!Array.isArray(data?.rows) || !data.rows.length) return undefined;
   return data.traceSide === 'current' || data.traceSide === 'reference' ? data.traceSide : undefined;
 }

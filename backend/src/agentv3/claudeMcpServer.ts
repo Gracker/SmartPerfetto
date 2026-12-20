@@ -28,7 +28,7 @@ import { z } from 'zod';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import type { TraceProcessorService } from '../services/traceProcessorService';
+import type { QueryResult, TraceProcessorService } from '../services/traceProcessorService';
 import type { SkillExecutor } from '../services/skillEngine/skillExecutor';
 import {
   createSkillAnalysisAdapter,
@@ -138,7 +138,7 @@ import {focusAppSelectorCandidates, isAmbiguousFocusTarget, packageProvenance, t
 import {hasProcessIdentitySelector} from '../services/processIdentity/types';
 import type {EffectiveProcessScope} from '../services/processIdentity/effectiveProcessScope';
 import {exactProcessScopeSupportCatalog} from '../services/skillEngine/processScopeSql';
-import {captureEvidenceTable, captureRawSqlEvidence, evidenceTableFor, nativeProducerFields,
+import {captureEvidenceTable, captureRawSqlEvidence, evidenceTableFor, nativeProducerFields, projectEvidenceTableForModel,
   type CapturedFieldSemantics, type DeclaredFieldSemantics, type EvidenceScalar, type EvidenceTableWitness} from '../services/evidence/evidenceCapture';
 import {projectModelEvidenceMetadata} from '../services/evidence/modelEvidenceMetadata';
 import {scopeMetadata, identityForScopeEvidence} from '../types/identityContract';
@@ -150,6 +150,8 @@ import {
   buildSqlSchemaDiagnostic,
   SqlFailureRepeatMemory,
 } from './sqlSchemaDiagnostic';
+import {pairedSkillResponse} from './pairedSkill';
+import {compareSqlGroups, MAX_COMPARISON_GROUPS, pairedQueryError, validComparisonColumns} from './pairedSql';
 import { normalizeRawSql } from './rawSqlNormalizer';
 import {
   buildStrategyRegistrySnapshotFromDefinitions,
@@ -182,6 +184,7 @@ import {
   prepareSkillRun,
   skillRunParameterContract,
   stableSkillEvidenceRefId,
+  storeSkillDisplayArtifacts,
   undeclaredSkillRunParams,
   type EvidenceProducerContext,
   type SkillRunDeps,
@@ -4108,7 +4111,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
   const fetchArtifact = artifactStore ? tool(
     'fetch_artifact',
     'Retrieve a stored artifact. Default to detail="summary". Use detail="rows" with offset/limit only when the summary lacks a required field or representative sample, or the user explicitly requests row-level data; read the minimum rows and stop. Rows responses include totalRows, hasMore and nextOffset; a page returns fewer rows than limit when it reaches its byte budget.\n\n' +
-    'Use for summary or targeted row evidence from invoke_skill. Do not copy artifact rows into execute_sql. Use invoke_skill or execute_sql for new data. Set purpose to one short sentence.\n\n' +
+    'Use for summary or targeted row evidence from invoke_skill, compare_skill or SQL. Do not copy artifact rows into execute_sql. Use invoke_skill or execute_sql for new data. Set purpose to one short sentence.\n\n' +
     artifactAccessDescription +
     'Examples:\n' +
     '1. Get summary of skill result: artifactId="art-1", detail="summary"\n' +
@@ -4116,7 +4119,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
     '3. Read another targeted page only if the first page lacks required evidence or the user requested complete rows: artifactId="art-2", detail="rows", offset=5, limit=5',
     {
       planPhaseId: z.string().optional().describe('Optional explicit plan phase ID for this invocation.'),
-      artifactId: z.string().describe('Artifact ID (e.g. "art-1") from a previous invoke_skill response'),
+      artifactId: z.string().describe('Artifact ID (e.g. "art-1") from a previous tool response'),
       detail: z.enum(['summary', 'rows', 'full']).optional().describe(
         'Detail level: summary (default, compact stats), rows (paginated data rows), full (complete original structure — use with caution on large artifacts)'
       ),
@@ -7174,172 +7177,97 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
   // ---------------------------------------------------------------------------
   const { referenceTraceId, comparisonContext } = options;
 
-  const executeSqlOn = referenceTraceId ? tool(
-    'execute_sql_on',
-    requirePromptSegment('prompt-execute-sql-on-tool-description') + '\n\n' +
-    requirePromptSegment('prompt-sql-evidence-guidance'),
-    {
-      planPhaseId: z.string().optional().describe('Optional explicit plan phase ID for this invocation.'),
-      executionContext: z.enum(SQL_EXECUTION_CONTEXTS).optional().describe('SQL execution namespace.'),
-      trace: z.enum(['current', 'reference']).describe(
-        'Which trace to query: "current" = primary trace loaded in Perfetto, "reference" = comparison trace.'
-      ),
-      sql: rawSqlArgument,
-      summary: z.boolean().optional().describe(
-        'When true, returns column statistics + sample rows instead of full results. Default: false.'
-      ),
-    },
-    async ({ trace, sql, summary, planPhaseId, executionContext }, extra) => {
-      const signal = getRuntimeToolSignal(extra);
-      throwIfTraceProcessorQueryCancelled(signal);
-      if (executionContext !== undefined && !SQL_EXECUTION_CONTEXTS.includes(executionContext)) {
-        return createRuntimeToolResult({success: false, error: 'invalid_sql_execution_context', executed: false}, {isError: true});
-      }
-      const artifactSqlHint = artifactSqlMisuseHint(sql, outputLanguage);
-      if (artifactSqlHint) {
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify(artifactSqlHint) }],
-          isError: true,
-        };
-      }
+  async function queryComparisonSide(
+    trace: TraceProcessorTraceSide, targetTraceId: string, sql: string,
+    producer: EvidenceProducerContext, signal: AbortSignal | undefined,
+    executionContext: SqlExecutionContext | undefined, mode: 'rows' | 'summary' | 'paired',
+  ): Promise<{payload: Record<string, unknown>; table?: QueryResult}> {
+    const paired = mode === 'paired';
+    const summary = mode === 'summary';
+    const traceLabel = `[${traceLocationDisplayLabel(trace)}]`;
 
-      const targetTraceId = trace === 'reference' ? referenceTraceId : traceId;
-      const traceLabel = `[${traceLocationDisplayLabel(trace)}]`;
-      const producer = createEvidenceProducerContext(
-        'execute_sql_on',
-        {trace, sql, summary, planPhaseId, ...(executionContext === undefined ? {} : {executionContext})},
-        comparisonSqlProducerReason(trace),
+    try {
+      const sqlStart = Date.now();
+      const { result, finalSql, injected, traceProvenance, normalizedSql, sqlRewrites, executionContext: actualExecutionContext } = await runRawSqlWithIncludeInjection(
+        targetTraceId,
+        sql,
         trace,
+        signal,
+        executionContext,
       );
-      try {
-        const sqlStart = Date.now();
-        const { result, finalSql, injected, traceProvenance, normalizedSql, sqlRewrites, executionContext: actualExecutionContext } = await runRawSqlWithIncludeInjection(
-          targetTraceId,
-          sql,
-          trace,
-          signal,
-          executionContext,
-        );
-        const processIdentityWarning = rawSqlProcessIdentityWarning(normalizedSql);
-        const success = !result.error;
-        const executionWitness = success ? captureRawSqlEvidence(result, {traceId: targetTraceId, traceSide: trace}) : undefined;
-        const resultNotes = rawSqlResultNotes(result, executionWitness, normalizedSql, success);
-        const truncated = result.rows.length > 200;
-        const rows = truncated ? result.rows.slice(0, 200) : result.rows;
-        const sqlArtifact = success && result.columns.length > 0 && sqlRowsNeedArtifact(result.rows)
-          ? storeSqlResultArtifact(artifactStore, {
-              toolName: 'execute_sql_on',
-              executionWitness,
-              columns: result.columns,
-              rows: result.rows,
-              sql: finalSql,
-              stdlibInjectedModules: injected,
-              traceProvenance,
-              producer,
-              executionContext: actualExecutionContext,
-            })
-          : undefined;
-        const shouldReturnSqlSummary = success && result.rows.length > 0 && (summary || !!sqlArtifact);
-        let emittedEvidence: { evidenceRefId: string; queryHash: string; queryReview?: QueryReviewV1 } | undefined;
-
-        if (shouldReturnSqlSummary) {
-          const summaryResult = summarizeSqlResult(result.columns, result.rows);
-          const durationMs = Date.now() - sqlStart;
-          if (emitUpdate) {
-            emittedEvidence = emitSqlSummaryDataEnvelope(
-              emitUpdate,
-              summaryResult,
-              finalSql,
-              injected,
-              traceProvenance,
-              producer,
-              processIdentityWarning,
-              sqlArtifact?.artifactId,
-              {
-                durationMs,
-                truncated: false,
-                captureStore: artifactStore, executionWitness,
-                sqlRewrites,
-                executionContext: actualExecutionContext,
-                toolName: 'execute_sql_on',
-                outputLanguage,
-              },
-            );
-            updateSqlArtifactQueryReview(artifactStore, sqlArtifact, emittedEvidence.queryReview);
-          }
-          const text = {
-            success: true,
-            trace: traceLabel,
-            traceSide: trace,
-            traceId: targetTraceId,
-            traceProvenance,
-            mode: 'summary',
-            autoSummarized: !summary && !!sqlArtifact,
-            summary: summaryResult,
-            ...resultNotes,
-            totalRows: result.rows.length,
-            ...(sqlArtifact ? {
-              artifactId: sqlArtifact.artifactId,
-              artifact: sqlArtifact.artifactSummary,
-              rowsAvailableViaArtifact: true,
-              pageSize: SQL_ARTIFACT_PAGE_SIZE,
-              hint: `Use the current summary first. Fetch detail="rows" from artifactId="${sqlArtifact.artifactId}" only when a required field or representative sample is missing, or the user explicitly requests row-level data; read the minimum rows needed.`,
-            } : {}),
-            durationMs,
-            evidenceRefId: emittedEvidence?.evidenceRefId,
-            ...(emittedEvidence?.queryReview ? { queryReview: compactQueryReviewForToolResponse(emittedEvidence.queryReview) } : {}),
-            sourceToolCallId: producer.sourceToolCallId,
-            paramsHash: producer.paramsHash,
-            planPhaseId: producer.planPhaseId,
-            executableSql: finalSql,
-            executionContext: actualExecutionContext,
-            ...(sqlRewrites.length > 0 ? { sqlRewrites } : {}),
+      throwIfTraceProcessorQueryCancelled(signal);
+      if (paired && !result.error && result.rows.length > MAX_COMPARISON_GROUPS) {
+        return {payload: {success: false, error: 'aggregate_before_comparing', traceSide: trace,
+          maxGroups: MAX_COMPARISON_GROUPS, totalRows: result.rows.length, traceProvenance}};
+      }
+      const processIdentityWarning = rawSqlProcessIdentityWarning(normalizedSql);
+      const success = !result.error;
+      const executionWitness = success ? captureRawSqlEvidence(result, {traceId: targetTraceId, traceSide: trace}) : undefined;
+      const resultNotes = rawSqlResultNotes(result, executionWitness, normalizedSql, success);
+      const truncated = result.rows.length > 200;
+      const rows = truncated ? result.rows.slice(0, 200) : result.rows;
+      const large = success && result.columns.length > 0 && sqlRowsNeedArtifact(result.rows);
+      const sqlArtifact = success && result.columns.length > 0 && (paired || large)
+        ? storeSqlResultArtifact(artifactStore, {
+            toolName: 'execute_sql_on',
+            executionWitness,
+            columns: result.columns,
+            rows: result.rows,
+            sql: finalSql,
             stdlibInjectedModules: injected,
-            ...(processIdentityWarning ? { processIdentityWarning } : {}),
-          };
-          return createRuntimeToolResult(text, {
-            decorate: text => consumeWatchdogWarning(text + getReasoningNudge()),
-          });
-        }
+            traceProvenance,
+            producer,
+            executionContext: actualExecutionContext,
+          })
+        : undefined;
+      const shouldReturnSqlSummary = success && result.rows.length > 0 && (summary || (large && (paired || !!sqlArtifact)));
+      let emittedEvidence: { evidenceRefId: string; queryHash: string; queryReview?: QueryReviewV1 } | undefined;
 
+      if (shouldReturnSqlSummary) {
+        const summaryResult = summarizeSqlResult(result.columns, result.rows);
         const durationMs = Date.now() - sqlStart;
-        if (emitUpdate && success && result.columns.length > 0) {
-          emittedEvidence = emitSqlDataEnvelope(
+        if (emitUpdate) {
+          emittedEvidence = emitSqlSummaryDataEnvelope(
             emitUpdate,
-            result.columns,
-            rows,
+            summaryResult,
             finalSql,
             injected,
             traceProvenance,
             producer,
             processIdentityWarning,
-            undefined,
+            sqlArtifact?.artifactId,
             {
               durationMs,
-              truncated,
+              truncated: false,
               captureStore: artifactStore, executionWitness,
               sqlRewrites,
               executionContext: actualExecutionContext,
               toolName: 'execute_sql_on',
-              rowCount: result.rows.length,
               outputLanguage,
             },
           );
+          updateSqlArtifactQueryReview(artifactStore, sqlArtifact, emittedEvidence.queryReview);
         }
-
-        const text = success ? {
-          success,
+        const text = {
+          success: true,
           trace: traceLabel,
           traceSide: trace,
           traceId: targetTraceId,
           traceProvenance,
-          columns: result.columns,
-          rows,
+          mode: 'summary',
+          autoSummarized: !summary && !!sqlArtifact,
+          summary: summaryResult,
           ...resultNotes,
           totalRows: result.rows.length,
-          truncated,
+          ...(sqlArtifact ? {
+            artifactId: sqlArtifact.artifactId,
+            artifact: sqlArtifact.artifactSummary,
+            rowsAvailableViaArtifact: true,
+            pageSize: SQL_ARTIFACT_PAGE_SIZE,
+            hint: `Use the current summary first. Fetch detail="rows" from artifactId="${sqlArtifact.artifactId}" only when a required field or representative sample is missing, or the user explicitly requests row-level data; read the minimum rows needed.`,
+          } : {}),
           durationMs,
-          evidenceRefId: emittedEvidence?.evidenceRefId,
+          evidenceRefId: emittedEvidence?.evidenceRefId, queryHash: emittedEvidence?.queryHash,
           ...(emittedEvidence?.queryReview ? { queryReview: compactQueryReviewForToolResponse(emittedEvidence.queryReview) } : {}),
           sourceToolCallId: producer.sourceToolCallId,
           paramsHash: producer.paramsHash,
@@ -7349,50 +7277,179 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
           ...(sqlRewrites.length > 0 ? { sqlRewrites } : {}),
           stdlibInjectedModules: injected,
           ...(processIdentityWarning ? { processIdentityWarning } : {}),
-        } : buildSqlFailureToolPayload({
-          error: result.error || localize(outputLanguage, 'SQL 执行失败', 'SQL execution failed'),
-          schemaDiagnosis: {error: result.error ?? '', sql: normalizedSql, memory: sqlFailureMemory},
-          trace: traceLabel,
-          traceSide: trace,
-          traceId: targetTraceId,
-          traceProvenance,
-          sourceToolCallId: producer.sourceToolCallId,
-          paramsHash: producer.paramsHash,
-          planPhaseId: producer.planPhaseId,
-          executableSql: finalSql,
-          executionContext: actualExecutionContext,
-          sqlRewrites,
-          stdlibInjectedModules: injected,
-          processIdentityWarning,
-          durationMs,
-          outputLanguage,
-        });
-        return createRuntimeToolResult(text, {
-          decorate: text => consumeWatchdogWarning(success ? text + getReasoningNudge() : text),
-        });
-      } catch (e: any) {
-        if (executionContext === 'original_trace') return originalTraceFailure(e, signal);
-        rethrowIfTraceProcessorQueryCancelled(e);
-        const traceProvenance = buildScopedTraceProvenance(targetTraceId, trace);
-        return {
-          content: [{
-            type: 'text' as const,
-            text: JSON.stringify(buildSqlFailureToolPayload({
-              trace: traceLabel,
-              traceSide: trace,
-              traceId: targetTraceId,
-              traceProvenance,
-              sourceToolCallId: producer.sourceToolCallId,
-              paramsHash: producer.paramsHash,
-              planPhaseId: producer.planPhaseId,
-              error: e.message,
-              schemaDiagnosis: {error: e.message, sql, memory: sqlFailureMemory},
-              executableSql: sql,
-              outputLanguage,
-            })),
-          }],
         };
+        return {payload: text, table: result};
       }
+
+      const durationMs = Date.now() - sqlStart;
+      if (emitUpdate && success && result.columns.length > 0) {
+        emittedEvidence = emitSqlDataEnvelope(
+          emitUpdate,
+          result.columns,
+          rows,
+          finalSql,
+          injected,
+          traceProvenance,
+          producer,
+          processIdentityWarning,
+          sqlArtifact?.artifactId,
+          {
+            durationMs,
+            truncated,
+            captureStore: artifactStore, executionWitness,
+            sqlRewrites,
+            executionContext: actualExecutionContext,
+            toolName: 'execute_sql_on',
+            rowCount: result.rows.length,
+            outputLanguage,
+          },
+        );
+        updateSqlArtifactQueryReview(artifactStore, sqlArtifact, emittedEvidence.queryReview);
+      }
+
+      const text = success ? {
+        success,
+        trace: traceLabel,
+        traceSide: trace,
+        traceId: targetTraceId,
+        traceProvenance,
+        ...(sqlArtifact ? {artifactId: sqlArtifact.artifactId} : {}),
+        columns: result.columns,
+        rows,
+        ...resultNotes,
+        totalRows: result.rows.length,
+        truncated,
+        durationMs,
+        evidenceRefId: emittedEvidence?.evidenceRefId, queryHash: emittedEvidence?.queryHash,
+        ...(emittedEvidence?.queryReview ? { queryReview: compactQueryReviewForToolResponse(emittedEvidence.queryReview) } : {}),
+        sourceToolCallId: producer.sourceToolCallId,
+        paramsHash: producer.paramsHash,
+        planPhaseId: producer.planPhaseId,
+        executableSql: finalSql,
+        executionContext: actualExecutionContext,
+        ...(sqlRewrites.length > 0 ? { sqlRewrites } : {}),
+        stdlibInjectedModules: injected,
+        ...(processIdentityWarning ? { processIdentityWarning } : {}),
+      } : buildSqlFailureToolPayload({
+        error: result.error || localize(outputLanguage, 'SQL 执行失败', 'SQL execution failed'),
+        schemaDiagnosis: {error: result.error ?? '', sql: normalizedSql, memory: sqlFailureMemory},
+        trace: traceLabel,
+        traceSide: trace,
+        traceId: targetTraceId,
+        traceProvenance,
+        sourceToolCallId: producer.sourceToolCallId,
+        paramsHash: producer.paramsHash,
+        planPhaseId: producer.planPhaseId,
+        executableSql: finalSql,
+        executionContext: actualExecutionContext,
+        sqlRewrites,
+        stdlibInjectedModules: injected,
+        processIdentityWarning,
+        durationMs,
+        outputLanguage,
+      });
+      return {payload: text, table: success ? result : undefined};
+    } catch (e: any) {
+      if (executionContext === 'original_trace') throw e;
+      throwIfTraceProcessorQueryCancelled(signal);
+      rethrowIfTraceProcessorQueryCancelled(e);
+      const traceProvenance = buildScopedTraceProvenance(targetTraceId, trace);
+      return {payload: buildSqlFailureToolPayload({
+        trace: traceLabel,
+        traceSide: trace,
+        traceId: targetTraceId,
+        traceProvenance,
+        sourceToolCallId: producer.sourceToolCallId,
+        paramsHash: producer.paramsHash,
+        planPhaseId: producer.planPhaseId,
+        error: e.message,
+        schemaDiagnosis: {error: e.message, sql, memory: sqlFailureMemory},
+        executableSql: sql,
+        outputLanguage,
+      })};
+    }
+  }
+
+  const executeSqlOn = referenceTraceId ? tool(
+    'execute_sql_on',
+    requirePromptSegment('prompt-execute-sql-on-tool-description') + '\n\n' +
+    requirePromptSegment('prompt-sql-evidence-guidance'),
+    {
+      planPhaseId: z.string().optional().describe('Optional explicit plan phase ID for this invocation.'),
+      executionContext: z.enum(SQL_EXECUTION_CONTEXTS).optional().describe('SQL execution namespace.'),
+      trace: z.enum(['current', 'reference', 'both']).describe(
+        'current = baseline, reference = comparison, both = paired group comparison.'
+      ),
+      sql: rawSqlArgument,
+      referenceSql: z.string().optional().describe('both only: override sql for reference-local identities and windows.'),
+      keys: z.array(z.string()).optional().describe('both: unique semantic columns, e.g. ["phase","name"]. [] for one row. Never match by rank or local ID.'),
+      metrics: z.array(z.string()).optional().describe('Required for both: numeric SQL aliases, e.g. ["total_ms","calls","avg_ms"]. Ranked by absolute change of first metric.'),
+      summary: z.boolean().optional().describe(
+        'When true, returns column statistics + sample rows instead of full results. Default: false.'
+      ),
+    },
+    async (args, extra) => {
+      const {trace, sql, referenceSql, keys = [], metrics = [], summary, executionContext} = args;
+      const signal = getRuntimeToolSignal(extra);
+      throwIfTraceProcessorQueryCancelled(signal);
+      const reject = (error: string) => createRuntimeToolResult({success: false, error, executed: false}, {isError: true});
+      if (executionContext !== undefined && !SQL_EXECUTION_CONTEXTS.includes(executionContext)) {
+        return reject('invalid_sql_execution_context');
+      }
+      if (trace !== 'both' && trace !== 'current' && trace !== 'reference') return reject('invalid_trace_side');
+      if (trace === 'both') {
+        if (executionContext === 'original_trace') return reject('original_trace_requires_single_side');
+        if (summary) return reject('omit_summary_for_paired_groups');
+        if (!validComparisonColumns(keys, metrics)) return reject('provide_distinct_keys_and_numeric_metrics');
+        const queryError = pairedQueryError(sql) || (referenceSql !== undefined && pairedQueryError(referenceSql));
+        if (queryError) return reject(queryError);
+      } else if (args.keys !== undefined || args.metrics !== undefined || referenceSql !== undefined) {
+        return reject('comparison_options_require_both');
+      }
+      const artifactSqlHint = artifactSqlMisuseHint(sql, outputLanguage) ||
+        (referenceSql && artifactSqlMisuseHint(referenceSql, outputLanguage));
+      if (artifactSqlHint) return createRuntimeToolResult(artifactSqlHint, {isError: true});
+
+      const producer = createEvidenceProducerContext('execute_sql_on', args,
+        trace === 'both' ? localize(outputLanguage, '按相同分组核对两侧指标。', 'Compare metrics by group across both traces.')
+          : comparisonSqlProducerReason(trace), trace === 'both' ? undefined : trace);
+      if (trace !== 'both') {
+        try {
+          const {payload} = await queryComparisonSide(trace, trace === 'reference' ? referenceTraceId : traceId,
+            sql, producer, signal, executionContext, summary ? 'summary' : 'rows');
+          return createRuntimeToolResult(payload, {
+            decorate: text => consumeWatchdogWarning(payload.success ? text + getReasoningNudge() : text),
+          });
+        } catch (error) {
+          if (executionContext === 'original_trace') return originalTraceFailure(error, signal);
+          throw error;
+        }
+      }
+
+      // One dispatch with two independently attributable reads. Never join the
+      // summary samples or the (possibly truncated) rows of the tool response.
+      const read = async (side: TraceProcessorTraceSide, id: string, query: string) => {
+        throwIfTraceProcessorQueryCancelled(signal);
+        options.runAuthorization?.assertCurrentInTurn();
+        const {payload, table} = await queryComparisonSide(side, id, query, {
+          ...producer, sourceToolCallId: `${producer.sourceToolCallId}:${side}`, producerReason: comparisonSqlProducerReason(side),
+        }, signal, executionContext, 'paired');
+        // Only the selected groups and metrics belong in the paired preview.
+        const {rows, summary, artifact, hint, ...receipt} = payload;
+        return {receipt, table};
+      };
+      const current = await read('current', traceId, sql);
+      const reference = await read('reference', referenceTraceId, referenceSql ?? sql);
+      throwIfTraceProcessorQueryCancelled(signal);
+      const outcome = current.table && reference.table
+        ? compareSqlGroups(current.table, reference.table, keys, metrics)
+        : {error: 'comparison_query_failed', partial: !!current.table !== !!reference.table,
+          failedSides: [...(!current.table ? ['current'] : []), ...(!reference.table ? ['reference'] : [])]};
+      const success = 'comparison' in outcome;
+      return createRuntimeToolResult({
+        success, trace, planPhaseId: producer.planPhaseId, ...outcome,
+        current: current.receipt, reference: reference.receipt,
+      }, {isError: !success, decorate: text => consumeWatchdogWarning(success ? text + getReasoningNudge() : text)});
     },
     { annotations: { readOnlyHint: true } },
   ) : null;
@@ -7658,13 +7715,13 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
           skillId,
           currentResult.displayResults,
           outputLanguage,
-          {externalAuthored: comparisonExternalAuthored},
+          {externalAuthored: comparisonExternalAuthored, parameters: effectiveParams},
         ) || [];
         const localizedReferenceDisplayResults = localizeSkillDisplayResults(
           skillId,
           refResult.displayResults,
           outputLanguage,
-          {externalAuthored: comparisonExternalAuthored},
+          {externalAuthored: comparisonExternalAuthored, parameters: refParams},
         ) || [];
         const compareDuration = Date.now() - compareStart;
         const currentSuccess = currentResult.success === true;
@@ -7675,78 +7732,51 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
           ...(!referenceSuccess ? ['reference' as const] : []),
         ];
 
-        // Schema alignment: check which steps are comparable
-        const currentStepIds = new Set((currentResult.displayResults || []).map(r => r.stepId));
-        const refStepIds = new Set((refResult.displayResults || []).map(r => r.stepId));
-        const comparableSteps = [...currentStepIds].filter(id => refStepIds.has(id));
-        const incompatibleSteps = [
-          ...[...currentStepIds]
-            .filter(id => !refStepIds.has(id))
-            .map(id => `${id} ${localize(outputLanguage, '(仅基线 Trace)', '(baseline trace only)')}`),
-          ...[...refStepIds]
-            .filter(id => !currentStepIds.has(id))
-            .map(id => `${id} ${localize(outputLanguage, '(仅对比 Trace)', '(comparison trace only)')}`),
-        ];
-
-        // Emit data envelopes for both sides (labeled)
-        if (emitUpdate && localizedCurrentDisplayResults.length) {
-          emitSkillDataEnvelopes(
-            localizedCurrentDisplayResults as SkillDisplayResult[],
-            skillId,
-            emitUpdate,
-            currentTraceProvenance,
-            {
-              ...baseProducer,
-              sourceToolCallId: `${baseProducer.sourceToolCallId}:current`,
-              producerReason: localize(
-                outputLanguage,
-                `${traceLocationDisplayLabel('current')}对比 Skill ${skillId} 结果。`,
-                `${traceLocationDisplayLabel('current')} result for comparison Skill ${skillId}.`,
-              ),
-            },
-            currentResult.identityResolution,
-            undefined,
-            undefined,
-            currentResult.displayResults as SkillDisplayResult[],
-            outputLanguage,
-            artifactStore,
-          );
-        }
-        if (emitUpdate && localizedReferenceDisplayResults.length) {
-          emitSkillDataEnvelopes(
-            localizedReferenceDisplayResults as SkillDisplayResult[],
-            skillId,
-            emitUpdate,
-            referenceTraceProvenance,
-            {
-              ...baseProducer,
-              sourceToolCallId: `${baseProducer.sourceToolCallId}:reference`,
-              producerReason: localize(
-                outputLanguage,
-                `${traceLocationDisplayLabel('reference')}对比 Skill ${skillId} 结果。`,
-                `${traceLocationDisplayLabel('reference')} result for comparison Skill ${skillId}.`,
-              ),
-            },
-            refResult.identityResolution,
-            undefined,
-            undefined,
-            refResult.displayResults as SkillDisplayResult[],
-            outputLanguage,
-            artifactStore,
-          );
-        }
-
-        // Build compact comparison summary for Claude
-        const buildStepSummary = (results: any[]) =>
-          results.map(r => ({
-            stepId: r.stepId,
-            title: r.title,
-            rowCount: r.data?.rows?.length || 0,
-            columns: r.data?.columns || [],
+        throwIfTraceProcessorQueryCancelled(signal);
+        options.runAuthorization?.assertCurrentInTurn();
+        const collectSide = (side: TraceProcessorTraceSide, result: SkillExecutionResult,
+          localized: SkillDisplayResult[], provenance: TraceProcessorQueryProvenance) => {
+          const producer = {
+            ...baseProducer, sourceToolCallId: `${baseProducer.sourceToolCallId}:${side}`,
+            producerReason: localize(outputLanguage,
+              `${traceLocationDisplayLabel(side)}对比 Skill ${skillId} 结果。`,
+              `${traceLocationDisplayLabel(side)} result for comparison Skill ${skillId}.`),
+          };
+          const displays = result.displayResults ?? [];
+          const projections = displays.map(dr => projectEvidenceTableForModel(dr.data, evidenceTableFor(dr)));
+          const stored = storeSkillDisplayArtifacts(skillId, result, projections, provenance, producer, artifactStore, outputLanguage);
+          if (emitUpdate && localized.length) {
+            emitSkillDataEnvelopes(localized, skillId, emitUpdate, provenance, producer, result.identityResolution,
+              stored.artifactIdsByDisplayIndex, stored.queryReviewsByDisplayIndex, displays, outputLanguage, artifactStore);
+          }
+          // Preserve equal preview budgets for both sides. A first row is a
+          // sample of its own step, never a match to the other side's rank 1.
+          const previews = new Map<number, Record<string, unknown>>();
+          if (result.success && !artifactAccessPolicy.forbidRows && !artifactAccessPolicy.requireSummaryBeforeRows) {
+            let remaining = 4096;
+            for (const index of lightweightPreviewIndexes(displays, LIGHTWEIGHT_ARTIFACT_PREVIEW_LIMIT)) {
+              const status = displays[index].executionStatus;
+              if (status && status !== 'observed') continue;
+              const preview = previewFromColumnarData(projections[index].data);
+              if (!preview) continue;
+              const bytes = serializedByteLength(preview);
+              if (bytes > remaining) continue;
+              remaining -= bytes;
+              previews.set(index, preview);
+            }
+          }
+          return localized.map((r, index) => ({
+            stepId: r.stepId, title: r.title,
+            rowCount: r.data?.rows?.length ?? 0, columns: r.data?.columns ?? [],
             ...scopeMetadata(r.scopeProvenance),
-            executionStatus: r.executionStatus,
-            executionMessage: r.executionMessage,
+            executionStatus: r.executionStatus, executionMessage: r.executionMessage,
+            artifactId: stored.artifactIdsByDisplayIndex[index],
+            evidenceRefId: stored.evidenceRefIdsByDisplayIndex[index],
+            preview: previews.get(index),
           }));
+        };
+        const currentSteps = collectSide('current', currentResult, localizedCurrentDisplayResults, currentTraceProvenance);
+        const referenceSteps = collectSide('reference', refResult, localizedReferenceDisplayResults, referenceTraceProvenance);
 
         const text = {
           success,
@@ -7775,7 +7805,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
             drillDownResolution: currentParamResolution.value.audit,
             success: currentResult.success,
             stepCount: localizedCurrentDisplayResults.length,
-            steps: buildStepSummary(localizedCurrentDisplayResults),
+            steps: currentSteps,
             diagnosticCount: currentResult.diagnostics?.length || 0,
             identityResolution: currentResult.identityResolution,
             scopeProvenance: currentResult.scopeProvenance,
@@ -7792,17 +7822,13 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
             drillDownResolution: referenceParamResolution.value.audit,
             success: refResult.success,
             stepCount: localizedReferenceDisplayResults.length,
-            steps: buildStepSummary(localizedReferenceDisplayResults),
+            steps: referenceSteps,
             diagnosticCount: refResult.diagnostics?.length || 0,
             identityResolution: refResult.identityResolution,
             scopeProvenance: refResult.scopeProvenance,
             scopeLimitations: refResult.scopeLimitations,
             partial: refResult.partial,
             error: refResult.error,
-          },
-          alignment: {
-            comparableSteps,
-            incompatibleSteps: incompatibleSteps.length > 0 ? incompatibleSteps : undefined,
           },
           hint: success
             ? localize(
@@ -7817,7 +7843,7 @@ export function createClaudeMcpServer(options: ClaudeMcpServerOptions) {
               ),
         };
 
-        return createRuntimeToolResult(text, {
+        return createRuntimeToolResult(pairedSkillResponse(text, outputLanguage), {
           decorate: text => consumeWatchdogWarning(text + getReasoningNudge()),
           isError: !success,
         });

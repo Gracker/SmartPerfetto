@@ -226,6 +226,25 @@ describe('runtime closeout returned-data tape', () => {
     });
   });
 
+  it('retains the first paired result with matched values and the latest paired detail', async () => {
+    const tape = createRuntimeTurnCloseoutTape({maxBytes: 4096});
+    const record = (id: number, rows: unknown[]) => tape.observe({...invocation, toolName: 'execute_sql_on',
+      toolCallId: String(id), phase: 'completed', result: createRuntimeToolResult({success: true, trace: 'both',
+        comparison: {matched: {rows}, direction: 'reference-current'}, context: 'x'.repeat(740)})});
+    await record(0, []);
+    for (const traceSide of ['current', 'reference']) {
+      await tape.observe({...invocation, toolName: 'execute_sql_on', toolCallId: traceSide, phase: 'completed',
+        result: createRuntimeToolResult({success: true, traceSide, rows: [[2]]})});
+    }
+    for (let i = 1; i <= 40; i++) await record(i, [{current: [i], reference: [i + 2], delta: [2]}]);
+    const data = readPromptData(tape.buildPrompt(question));
+    expect(Buffer.byteLength(JSON.stringify(data))).toBeLessThanOrEqual(4096);
+    expect(data.entries.map(entry => entry.toolCallId)).toEqual(expect.arrayContaining(['current', 'reference', '1', '40']));
+    expect(data.entries.find(entry => entry.toolCallId === '1')?.returnedData).toMatchObject({comparison: {
+      matched: {rows: [{current: [1], reference: [3], delta: [2]}]},
+    }});
+  });
+
   it('keeps the first measurements and recent detail from both panes under pressure', async () => {
     const tape = createRuntimeTurnCloseoutTape({maxBytes: 4096});
     const record = (toolCallId: string, traceSide: string, rows: unknown[], success = true) =>

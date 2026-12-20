@@ -8,6 +8,7 @@ import fs from 'fs/promises';
 import os from 'os';
 import express from 'express';
 import request from 'supertest';
+import {resolveTraceCase} from '../../../../tests/helpers/traceCorpus';
 import {createLoopbackServerFixture} from '../../../../tests/helpers/loopbackServer';
 import {randomUUID} from 'crypto';
 import {on} from 'events';
@@ -61,13 +62,14 @@ async function fixture(toolName: 'execute_sql' | 'execute_sql_on') {
 }
 
 function captureFixture(service: TraceProcessorService, traceId: string, toolName: 'execute_sql' | 'execute_sql_on',
-  run: Pick<Parameters<typeof createClaudeMcpServer>[0], 'runId' | 'sessionId' | 'runAuthorization' | 'canInvokeTool'> = {}) {
+  run: Pick<Parameters<typeof createClaudeMcpServer>[0], 'runId' | 'sessionId' | 'runAuthorization' | 'canInvokeTool'> = {},
+  currentTraceId = 'unused-current-trace') {
   const artifactStore = new ArtifactStore();
   const envelopes: DataEnvelope[] = [];
   const traceSide = toolName === 'execute_sql_on' ? 'reference' as const : 'current' as const;
   const mcp = createClaudeMcpServer({
     ...run,
-    traceId: traceSide === 'current' ? traceId : 'unused-current-trace',
+    traceId: traceSide === 'current' ? traceId : currentTraceId,
     ...(traceSide === 'reference' ? {referenceTraceId: traceId,
       comparisonContext: {referenceTraceId: traceId, commonCapabilities: ['slice']}} : {}),
     traceProcessorService: service,
@@ -104,7 +106,7 @@ function captureFixture(service: TraceProcessorService, traceId: string, toolNam
       preparedEvidence: prepared, bindingEligibility: 'eligible'});
     return {...verified, envelope};
   }
-  return {execute};
+  return {execute, handler, envelopes, artifactStore};
 }
 
 const filter = "WHERE name = 'StartupHooks.initializeOnMainThread#before-first-frame-sync-policy' LIMIT 1";
@@ -117,7 +119,72 @@ WHERE ts.utid = 12831
   AND ts.ts < 506733892657456
   AND ts.ts + ts.dur > 506733859657456
 ORDER BY ts.ts`;
+
+async function comparisonFixture(current: string, reference: string) {
+  const pair = [current, reference].map(id =>
+    new WorkingTraceProcessor(id, resolveTraceCase(id, path.resolve(process.cwd(), '..'))));
+  processors.push(...pair);
+  for (const processor of pair) await processor.initialize();
+  const fixture = captureFixture({
+    query: async (id: string, sql: string, options: Parameters<WorkingTraceProcessor['query']>[1]) =>
+      pair.find(p => p.traceId === id)!.query(sql, options),
+  } as unknown as TraceProcessorService, pair[1].traceId, 'execute_sql_on', {}, pair[0].traceId);
+  return {...fixture, pair};
+}
+
 describe('pinned native raw SQL -> MCP capture -> numeric proof', () => {
+  it('matches full real-trace groups before taking the largest deltas, with original per-side row locators', async () => {
+    const {pair, handler, envelopes, artifactStore} = await comparisonFixture('android-startup-heavy', 'android-startup-light');
+    const result = await handler({trace: 'both', keys: ['name'], metrics: ['total_ns', 'calls'],
+      sql: 'SELECT name, SUM(dur) AS total_ns, COUNT(*) AS calls FROM slice WHERE dur>=0 GROUP BY name'}, {});
+    const body = result.structuredContent!;
+    expect(body).toMatchObject({success: true, comparison: {
+      matched: {count: 1079}, currentOnly: {count: 23488}, referenceOnly: {count: 16110},
+    }});
+    // 'wait' is far down the baseline ranking. Cutting each side to its
+    // largest groups would mislabel the largest common delta as a new event.
+    const comparison = body.comparison as {matched: {rows: Array<{currentIndex: number; referenceIndex: number}>}};
+    const top = comparison.matched.rows[0];
+    expect(top).toMatchObject({key: ['wait'], current: [16447138, 1323], reference: [2076571456, 788],
+      delta: [2060124318, -535]});
+    expect(envelopes).toHaveLength(2);
+    for (const [index, side] of (['current', 'reference'] as const).entries()) {
+      const rowIndex = side === 'current' ? top.currentIndex : top.referenceIndex;
+      const receipt = body[side] as {artifactId: string; evidenceRefId: string};
+      expect(envelopes[index].meta).toMatchObject({traceSide: side, traceId: pair[index].traceId,
+        artifactId: receipt.artifactId, evidenceRefId: receipt.evidenceRefId});
+      const page = artifactStore.fetch(receipt.artifactId, 'rows', rowIndex, 1);
+      expect(page).toMatchObject({traceSide: side, rows: [{rowIndex, values: ['wait',
+        ...(side === 'current' ? [16447138, 1323] : [2076571456, 788])]}]});
+    }
+  });
+
+  it('distinguishes presentation, jank labels and nested work in real scroll comparisons', async () => {
+    const {handler} = await comparisonFixture('android-scroll-standard', 'android-scroll-customer');
+    const frames = await handler({trace: 'both', keys: [], metrics: ['frames', 'late', 'dropped', 'deadline'],
+      sql: `SELECT COUNT(*) AS frames, SUM(f.present_type='Late Present') AS late,
+          SUM(f.present_type='Dropped Frame') AS dropped, SUM(f.jank_type GLOB '*App Deadline Missed*') AS deadline
+        FROM actual_frame_timeline_slice f JOIN process p USING(upid)
+        WHERE p.name='com.example.wechatfriendforcustomscroller' AND f.layer_name IS NOT NULL`}, {});
+    expect(frames.structuredContent).toMatchObject({success: true, comparison: {matched: {rows: [
+      {current: [157, 0, 0, 0], reference: [347, 21, 0, 7], delta: [190, 21, 0, 7]},
+    ]}}});
+
+    // Empty SUMs on the baseline are unknown, even when COUNT is a known zero.
+    const work = await handler({trace: 'both', keys: [], metrics: ['slices', 'intervals', 'inclusive_ns', 'union_ns'],
+      sql: `WITH work AS (
+          SELECT s.ts, s.ts+s.dur AS e, s.dur,
+            MAX(s.ts+s.dur) OVER (ORDER BY s.ts,s.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev
+          FROM slice s JOIN thread_track tr ON s.track_id=tr.id JOIN thread t USING(utid) JOIN process p USING(upid)
+          WHERE s.dur>=0 AND t.is_main_thread AND p.name='com.example.wechatfriendforcustomscroller'
+            AND s.name GLOB 'CustomScroll_longFrameLoad*')
+        SELECT COUNT(*) AS slices, COUNT(CASE WHEN prev IS NULL OR prev<ts THEN 1 END) AS intervals,
+          SUM(dur) AS inclusive_ns, SUM(MAX(e-MAX(ts,COALESCE(prev,ts)),0)) AS union_ns FROM work`}, {});
+    expect(work.structuredContent).toMatchObject({success: true, comparison: {matched: {rows: [
+      {current: [0, 0, null, null], reference: [12, 6, 672310260, 336173073], delta: [12, 6, null, null]},
+    ]}}});
+  });
+
   it('preserves later direct ID and duration proof after actual bounded scalar and IN subqueries', async () => {
     const {processor, execute} = await fixture('execute_sql');
     for (const predicate of [`t.id = (SELECT track_id FROM slice ${filter})`,

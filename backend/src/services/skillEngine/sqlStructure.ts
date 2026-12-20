@@ -238,7 +238,11 @@ const WRITING_WORDS: ReadonlySet<string> = new Set([
  * as the statement.
  */
 export function sqlIsReadOnly(sql: string): boolean {
-  const tokens = structuralSqlTokens(sql);
+  return tokensAreReadOnly(structuralSqlTokens(sql));
+}
+
+/** Also used with uncached, per-request SQL in raw trace comparisons. */
+export function tokensAreReadOnly(tokens: readonly SqlToken[]): boolean {
   const {word, punct} = tokenMatchers(tokens);
   let at = 0;
   while (word(at, 'INCLUDE') && word(at + 1, 'PERFETTO') && word(at + 2, 'MODULE')) {

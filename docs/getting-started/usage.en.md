@@ -142,6 +142,17 @@ both selectors can choose any trace in the current workspace, and `Swap`
 reverses the comparison direction. You can refer to baseline/comparison or use
 the actual left/right/top/bottom layout.
 
+Chat, Quick, Smart and Full analysis compare both sides by default. Ask “Where
+did startup slow down?” and follow up with “Group main-thread work within each
+launch. Which operations ran more often and which took longer per call? Show
+one interval for each.” Use “only the right pane” to narrow the scope. Deltas
+are comparison minus baseline, so swapping reverses their sign.
+
+Before treating an unmatched item as a change, check capture coverage, event
+definitions and the corresponding windows, then look it up by name on both
+sides. Filters can hide a counterpart. Nested and concurrent work can overlap,
+so summed durations may exceed the time a user waited.
+
 With no trace open, enter the trace-free AI Assistant page and click
 `Dual Trace` to open two empty panes. Each pane can upload a local trace
 directly; a successful upload remains in the current workspace and is selected

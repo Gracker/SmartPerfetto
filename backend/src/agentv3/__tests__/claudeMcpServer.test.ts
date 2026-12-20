@@ -49,6 +49,7 @@ import {projectPrivateStructuredValue} from '../../services/security/privateAnal
 import {buildStrategyRegistrySnapshotFromDefinitions, getRegisteredScenes} from '../strategyLoader';
 import {recordPlanOrPrePlanToolCall} from '../planToolCallRecorder';
 import {planPhaseUpdatedContent} from '../planPhaseEvents';
+import {MODEL_ROW_PAGE_MAX_BYTES} from '../../agentRuntime/runtimeLimits';
 import {decodeRuntimeToolResult, readRuntimeToolResultFacts} from '../../agentRuntime/runtimeToolResult';
 import * as runtimeToolSpec from '../../agentRuntime/runtimeToolSpec';
 import {createClaudeSdkMcpServer} from '../../agentRuntime/engines/claude/claudeSdkTools';
@@ -5761,6 +5762,254 @@ describe('createClaudeMcpServer', () => {
         absence: 'query_error_not_data_absence',
         repeatCount: 1,
       });
+    });
+
+    it('keeps both queries out of strict private projections', () => {
+      const projected = projectPrivateStructuredValue('private-comparison', {
+        trace: 'both', sql: 'sensitive baseline', referenceSql: 'sensitive comparison',
+        reference: {executableSql: 'sensitive execution', traceSide: 'reference'},
+      });
+      expect(projected).toEqual({trace: 'both', reference: {traceSide: 'reference'}});
+    });
+
+    it('pairs complete groups before ranking and keeps per-side artifacts and SQL provenance', async () => {
+      const {ArtifactStore: RealStore} = jest.requireActual<typeof import('../artifactStore')>('../artifactStore');
+      const {tools, mockTpService, emittedUpdates} = createTestServer({referenceTraceId: 'ref', artifactStore: new RealStore()});
+      const baseline = Array.from({length: 60}, (_, i) => ['slice' + i, i, 2]);
+      mockTpService.query
+        .mockResolvedValueOnce({columns: ['name', 'ms', 'n'], rows: [...baseline, ['left', 22, 1]], durationMs: 2})
+        .mockResolvedValueOnce({columns: ['n', 'name', 'ms'], durationMs: 3, rows: [
+          [4, 'slice59', 3], [1, 'right', 12], [7, 'slice0', 4], [5, 'slice3', null],
+        ]});
+      const result = await callTool(tools, 'execute_sql_on', {trace: 'both', keys: ['name'], metrics: ['ms', 'n'],
+        sql: 'SELECT name, ms, n FROM before_data', referenceSql: 'SELECT n, name, ms FROM after_data'});
+      expect(result).toMatchObject({success: true, trace: 'both',
+        comparison: {direction: 'reference-current', matched: {count: 3}, currentOnly: {count: 58}, referenceOnly: {count: 1}}});
+      expect(result.comparison.matched.rows).toEqual([
+        {key: ['slice59'], currentIndex: 59, referenceIndex: 0, current: [59, 2], reference: [3, 4], delta: [-56, 2]},
+        {key: ['slice0'], currentIndex: 0, referenceIndex: 2, current: [0, 2], reference: [4, 7], delta: [4, 5]},
+        {key: ['slice3'], currentIndex: 3, referenceIndex: 3, current: [3, 2], reference: [null, 5], delta: [null, 3]},
+      ]);
+      expect(result.comparison.currentOnly.rows[0]).toEqual({key: ['slice58'], currentIndex: 58, current: [58, 2]});
+      expect(result.comparison.referenceOnly.rows).toEqual([{key: ['right'], referenceIndex: 1, reference: [12, 1]}]);
+      expect(result.comparison.currentOnly.omitted).toBeGreaterThan(0);
+      expect(mockTpService.query.mock.calls.map(call => call.slice(0, 2))).toEqual([
+        ['test-trace-123', 'SELECT name, ms, n FROM before_data'], ['ref', 'SELECT n, name, ms FROM after_data'],
+      ]);
+      const envelopes = emittedUpdates.filter(u => u.type === 'data').flatMap(u => u.content);
+      expect(envelopes).toHaveLength(2);
+      for (const side of ['current', 'reference']) {
+        const receipt = result[side];
+        expect(receipt).toMatchObject({traceSide: side, artifactId: expect.any(String), evidenceRefId: expect.any(String)});
+        expect(envelopes.find(e => e.traceSide === side)).toMatchObject({sql: receipt.executableSql,
+          meta: {artifactId: receipt.artifactId, evidenceRefId: receipt.evidenceRefId, queryHash: receipt.queryHash,
+            sourceToolCallId: receipt.sourceToolCallId}});
+        const page = await callTool(tools, 'fetch_artifact', {artifactId: receipt.artifactId, detail: 'rows',
+          offset: side === 'current' ? 59 : 0, limit: 1});
+        expect(page).toMatchObject({traceSide: side, rows: [{values: side === 'current' ? ['slice59', 59, 2] : [4, 'slice59', 3]}]});
+      }
+    });
+
+    it('also surfaces duration leaders outside the largest count changes, without double-counting a group', async () => {
+      const {tools, mockTpService} = createTestServer({referenceTraceId: 'ref'});
+      const columns = ['name', 'calls', 'total_ms', 'avg_ms'];
+      const shared = Array.from({length: 20}, (_, i) => ['event' + i, i + 3, 2, 1]);
+      mockTpService.query.mockResolvedValueOnce({columns, durationMs: 1, rows: [
+        ...shared.map(([name]) => [name, 1, 1, 1]), ['slow', 1, 2, 2],
+      ]}).mockResolvedValueOnce({columns, durationMs: 1, rows: [...shared, ['slow', 1, 22, 22]]});
+      const result = await callTool(tools, 'execute_sql_on', {trace: 'both', sql: 'SELECT * FROM events',
+        keys: ['name'], metrics: ['calls', 'total_ms', 'avg_ms']});
+      const group = result.comparison.matched;
+      expect(group.rows[0].key).toEqual(['event19']);
+      expect(group.additionalLeaders).toEqual([{metric: 'total_ms', rank: 1, row: {
+        key: ['slow'], currentIndex: 20, referenceIndex: 20, current: [1, 2, 2], reference: [1, 22, 22], delta: [0, 20, 20],
+      }}]);
+      expect(group.count).toBe(group.rows.length + group.additionalLeaders.length + group.omitted);
+    });
+
+    it('only aligns unique observed steps with matching column names', async () => {
+      const {tools, mockSkillExecutor} = createTestServer({referenceTraceId: 'ref'});
+      mockSkillExecutor.execute.mockImplementation(async (skillId, traceId) => ({
+        skillId, success: true, diagnostics: [], executionTimeMs: 1,
+        displayResults: ['shared', 'skipped', 'empty', 'schema', 'repeat', 'repeat'].map(stepId => ({
+          stepId, title: stepId, layer: 'list', format: 'table',
+          executionStatus: stepId === 'skipped' && traceId === 'ref' ? 'skipped' : 'observed',
+          data: {columns: [stepId === 'schema' && traceId === 'ref' ? 'cost_ns' : 'cost_ms'],
+            rows: stepId === 'empty' ? [] : [[12]]},
+        })),
+      }));
+      const result = await callTool(tools, 'compare_skill', {skillId: 'scrolling_analysis'});
+      expect(result.alignment).toEqual({comparableSteps: ['shared'],
+        incompatibleSteps: ['skipped', 'empty', 'schema', 'repeat']});
+      expect(result.reference.steps[1].preview).toBeUndefined();
+    });
+
+    it('keeps both catalogs and exact scope locators for wide paired Skill results', async () => {
+      const {ArtifactStore: RealStore} = jest.requireActual<typeof import('../artifactStore')>('../artifactStore');
+      const store = new RealStore();
+      const {tools, mockSkillExecutor} = createTestServer({referenceTraceId: 'ref', artifactStore: store});
+      const columns = Array.from({length: 70}, (_, i) => 'wide_column_' + i);
+      mockSkillExecutor.execute.mockImplementation(async (skillId, traceId) => {
+        const entries = Array.from({length: 24}, (_, i) => ({role: 'target', sourceStepId: 'step' + i,
+          scope: {mode: 'named', traceId, traceSide: traceId === 'ref' ? 'reference' : 'current', requestedName: 'app'}}));
+        return {skillId, success: true, diagnostics: [], executionTimeMs: 1,
+          scopeProvenance: {version: 'process_scope_evidence@1', entries},
+          displayResults: entries.map(entry => ({stepId: entry.sourceStepId, title: 'Result', layer: 'list', format: 'table',
+            scopeProvenance: {version: 'process_scope_evidence@1', entries: [entry]},
+            data: {columns, rows: [columns.map((_, i) => i)]}})),
+        };
+      });
+      const result = await callTool(tools, 'compare_skill', {skillId: 'scrolling_analysis'});
+      expect(result).toMatchObject({success: true, compactSteps: true});
+      expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(MODEL_ROW_PAGE_MAX_BYTES);
+      for (const side of [result.current, result.reference]) {
+        expect(side.steps).toHaveLength(24);
+        expect(side.steps[0].preview).toMatchObject({wide_column_0: 0});
+        for (const [index, step] of side.steps.entries()) {
+          expect(step.scopeEntryIndexes).toEqual([index]);
+          const artifact = store.get(step.artifactId);
+          expect(artifact?.data.columns).toEqual(columns);
+          expect(artifact?.traceProvenance?.traceSide).toBe(side.traceSide);
+          expect(artifact?.scopeProvenance?.entries).toEqual([side.scopeProvenance.entries[index]]);
+        }
+      }
+    });
+
+    it('compare_skill makes actual values and separately fetchable sources available on both sides', async () => {
+      const {ArtifactStore: RealStore} = jest.requireActual<typeof import('../artifactStore')>('../artifactStore');
+      const {tools, mockSkillExecutor, emittedUpdates} = createTestServer({referenceTraceId: 'ref', artifactStore: new RealStore()});
+      mockSkillExecutor.execute.mockImplementation(async (skillId, traceId) => ({
+        skillId, success: true, diagnostics: [], executionTimeMs: 1, displayResults: [
+          {stepId: 'result', title: 'Cost', layer: 'overview', format: 'table',
+            data: {columns: ['cost_ms'], rows: [[traceId === 'ref' ? 21 : 13]]}},
+        ],
+      }));
+      const result = await callTool(tools, 'compare_skill', {skillId: 'scrolling_analysis'});
+      const envelopes = emittedUpdates.filter(u => u.type === 'data').flatMap(u => u.content);
+      for (const side of ['current', 'reference']) {
+        const step = result[side].steps[0];
+        const value = side === 'current' ? 13 : 21;
+        expect(step).toMatchObject({preview: {cost_ms: value}, artifactId: expect.any(String), evidenceRefId: expect.any(String)});
+        const meta = envelopes.find(e => e.traceSide === side).meta;
+        expect(meta).toMatchObject({artifactId: step.artifactId, evidenceRefId: step.evidenceRefId});
+        const page = await callTool(tools, 'fetch_artifact', {artifactId: step.artifactId, detail: 'rows'});
+        expect(page).toMatchObject({traceSide: side, rows: [{values: [value]}], sourceToolCallId: meta.sourceToolCallId});
+      }
+    });
+
+    it.each([
+      ['duplicate_key', ['name', 'ms'], [['a', 2], ['a', 3]]],
+      ['invalid_key', ['name', 'ms'], [[null, 2]]],
+      ['missing_column', ['name', 'count'], [['a', 2]]],
+      ['ambiguous_column', ['name', 'ms', 'ms'], [['a', 2, 3]]],
+      ['invalid_metric', ['name', 'ms'], [['a', '2']]],
+      ['invalid_metric', ['name', 'ms'], [['a', Number.MAX_SAFE_INTEGER + 1]]],
+    ] as const)('rejects ambiguous paired results (%s) instead of inventing a delta', async (error, columns, rows) => {
+      const {tools, mockTpService} = createTestServer({referenceTraceId: 'ref'});
+      mockTpService.query
+        .mockResolvedValueOnce({columns: ['name', 'ms'], rows: [['a', 3]], durationMs: 1})
+        .mockResolvedValueOnce({columns: [...columns], rows: rows.map(r => [...r]), durationMs: 1});
+      const result = await callTool(tools, 'execute_sql_on', {
+        trace: 'both', sql: 'SELECT name, ms FROM x', keys: ['name'], metrics: ['ms'],
+      });
+      expect(result).toMatchObject({success: false, side: 'reference', error});
+      expect(result.comparison).toBeUndefined();
+    });
+
+    it('keeps evidence locators on successful single and paired reads without an artifact store', async () => {
+      const {tools, mockTpService} = createTestServer({referenceTraceId: 'ref', artifactStore: null});
+      mockTpService.query.mockResolvedValue({columns: ['n'], rows: [[7]], durationMs: 1});
+      const sql = 'SELECT 7 AS n';
+      const single = await callTool(tools, 'execute_sql_on', {trace: 'current', sql});
+      const pair = await callTool(tools, 'execute_sql_on', {trace: 'both', sql, metrics: ['n']});
+      expect(single).toMatchObject({success: true, rows: [[7]]});
+      expect(pair.comparison.matched.rows[0].delta).toEqual([0]);
+      for (const result of [single, pair.current, pair.reference]) {
+        expect(result.evidenceRefId).toEqual(expect.any(String));
+        expect(result.artifactId).toBeUndefined();
+      }
+    });
+
+    it('compares scalar values including zero without reading a missing row as zero', async () => {
+      const {tools, mockTpService} = createTestServer({referenceTraceId: 'ref'});
+      const args = {trace: 'both', sql: "WITH a AS (SELECT 'LIMIT' AS name LIMIT 1) SELECT 0 AS n FROM a", keys: [], metrics: ['n']};
+      mockTpService.query.mockResolvedValueOnce({columns: ['n'], rows: [[0]], durationMs: 1})
+        .mockResolvedValueOnce({columns: ['n'], rows: [[2]], durationMs: 1})
+        .mockResolvedValueOnce({columns: ['n'], rows: [], durationMs: 1})
+        .mockResolvedValueOnce({columns: ['n'], rows: [[2]], durationMs: 1});
+      const first = await callTool(tools, 'execute_sql_on', args);
+      expect(first.comparison.matched.rows).toEqual([
+        {key: [], currentIndex: 0, current: [0], referenceIndex: 0, reference: [2], delta: [2]},
+      ]);
+      const next = await callTool(tools, 'execute_sql_on', args);
+      expect(next.comparison.matched.count).toBe(0);
+      expect(next.comparison.referenceOnly.rows).toEqual([{key: [], referenceIndex: 0, reference: [2]}]);
+    });
+
+    it('validates both queries before reading either and leaves the single-side SQL contract intact', async () => {
+      const {tools, mockTpService} = createTestServer({referenceTraceId: 'ref'});
+      const args = {trace: 'both', sql: 'SELECT 1 AS n', keys: [], metrics: ['n']};
+      for (const options of [
+        {trace: 'current'}, {summary: true}, {executionContext: 'original_trace'}, {keys: ['n']}, {metrics: []},
+        {referenceSql: 'SELECT 1 AS n LIMIT 50'}, {sql: 'SELECT 1 AS n /* comment */ LIMIT 2'},
+        {referenceSql: 'CREATE PERFETTO TABLE t AS SELECT 1'}, {referenceSql: 'SELECT n FROM "art-1"'},
+      ]) {
+        expect(await callTool(tools, 'execute_sql_on', {...args, ...options})).toMatchObject({success: false});
+      }
+      expect(mockTpService.query).not.toHaveBeenCalled();
+      expect(mockTpService.queryOriginalTraceEvidence).not.toHaveBeenCalled();
+      expect(await callTool(tools, 'execute_sql_on', {trace: 'current', sql: 'SELECT 1 LIMIT 1'}))
+        .toMatchObject({success: true, traceSide: 'current', rows: [[1]]});
+    });
+
+    it('does not compare a prefix of an over-budget table, or expose the pair without read access', async () => {
+      for (const options of [{}, {referenceTraceId: 'ref', allowNewEvidence: false},
+        {referenceTraceId: 'ref', conversationTraceAttached: false}]) {
+        const {tools} = createTestServer(options);
+        expect(tools.has('execute_sql_on')).toBe(false);
+        expect(tools.has('compare_skill')).toBe(false);
+      }
+      const {tools, mockTpService} = createTestServer({referenceTraceId: 'ref'});
+      mockTpService.query.mockResolvedValueOnce({columns: ['n'], rows: [[1]], durationMs: 1})
+        .mockResolvedValueOnce({columns: ['n'], rows: Array(50001).fill([1]), durationMs: 1});
+      const result = await callTool(tools, 'execute_sql_on', {trace: 'both', sql: 'SELECT n FROM x', metrics: ['n']});
+      expect(result).toMatchObject({success: false, failedSides: ['reference'],
+        reference: {error: 'aggregate_before_comparing', maxGroups: 50000, totalRows: 50001}});
+      expect(result.comparison).toBeUndefined();
+    });
+
+    it('preserves the successful source but reports partial when the counterpart fails', async () => {
+      const {tools, mockTpService} = createTestServer({referenceTraceId: 'ref'});
+      mockTpService.query.mockResolvedValueOnce({columns: ['n'], rows: [[5]], durationMs: 1})
+        .mockRejectedValueOnce(new Error('no such table: x'));
+      const result = await callTool(tools, 'execute_sql_on', {trace: 'both', sql: 'SELECT COUNT(*) AS n FROM x', metrics: ['n']});
+      expect(result).toMatchObject({success: false, partial: true, failedSides: ['reference'],
+        current: {success: true, evidenceRefId: expect.any(String)}, reference: {success: false}});
+      expect(result.comparison).toBeUndefined();
+    });
+
+    it('does not publish or start a second paired read when cancelled during the first', async () => {
+      const {tools, mockTpService, emittedUpdates} = createTestServer({referenceTraceId: 'ref'});
+      const controller = new AbortController();
+      mockTpService.query.mockImplementationOnce(async () => {
+        controller.abort();
+        return {columns: ['n'], rows: [[1]], durationMs: 1};
+      });
+      await expect(callToolWithExtra(tools, 'execute_sql_on', {trace: 'both', sql: 'SELECT 1 AS n', metrics: ['n']},
+        {signal: controller.signal})).rejects.toThrow();
+      expect(mockTpService.query).toHaveBeenCalledTimes(1);
+      expect(emittedUpdates.filter(u => u.type === 'data')).toHaveLength(0);
+    });
+
+    it('honors row restrictions on either comparison Skill artifact', async () => {
+      const {tools} = createTestServer({referenceTraceId: 'ref', userQuery: 'Do not read raw rows'});
+      const result = await callTool(tools, 'compare_skill', {skillId: 'scrolling_analysis'});
+      for (const side of [result.current, result.reference]) {
+        const [step] = side.steps;
+        expect(step.preview).toBeUndefined();
+        expect(await callTool(tools, 'fetch_artifact', {artifactId: step.artifactId, detail: 'rows'}))
+          .toMatchObject({success: false, reason: 'raw_rows_forbidden'});
+      }
     });
 
     it('compare_skill executes both traces and emits pane-aware provenance envelopes', async () => {

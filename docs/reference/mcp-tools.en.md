@@ -178,11 +178,31 @@ GitNexus is an independent optional third-party tool. Its [official project](htt
 
 | Tool | Purpose |
 |---|---|
-| `execute_sql_on` | Run SQL on the baseline or comparison trace; compatibility values remain current/reference. Its summary results nest the indexed `sampleRows` and `rowShape: "indexed_rows@1"` inside `summary` |
-| `compare_skill` | Run a Skill on both traces and compare results |
+| `execute_sql_on` | Query `current` or `reference`, or compare groups with `both`. Single-side summaries keep indexed `sampleRows` and `rowShape: "indexed_rows@1"` under `summary` |
+| `compare_skill` | Run one Skill on both sides. Step summaries include bounded previews when allowed and per-side artifact IDs when stored |
 | `get_comparison_context` | Fetch trace-pair metadata, left/right or top/bottom pane mapping, and comparison context |
 
 Comparison tools are registered only when `referenceTraceId` and comparison context are available. Raw trace comparison and analysis-result comparison should reuse the shared evidence/report contract.
+
+For `execute_sql_on(trace="both")`, use a read-only working query with unique
+`keys` (up to six columns, empty for one row) and one to eight numeric `metrics`.
+For example, group by `name` and select `SUM(dur)/1e6 AS total_ms` and
+`COUNT(*) AS calls`. Set `metrics=["total_ms","calls"]`. Override
+`referenceSql` for a different window or process using the same definitions
+and aliases. Use separate single-side calls for `original_trace` or `summary`.
+
+The tool joins returned groups before ranking by absolute change in the first
+metric. The `matched` preview lists values in metric order and reference minus
+current. `currentOnly` and `referenceOnly` rank by absolute observed value.
+Within a separate byte budget, `additionalLeaders` includes nonzero top-three
+rows for other metrics missing from the primary preview. Each list gives
+counts and omissions. Use the zero-based side indexes with
+`fetch_artifact` on the corresponding source. A one-sided result establishes
+only that the other query returned no such key. The tool rejects outer
+`LIMIT`, duplicate keys, missing columns and results over 50,000 groups per
+side. Choose narrower windows or coarser groups when necessary. A metric
+or delta outside the safe numeric range invalidates the comparison. A nested
+`LIMIT` can select a window. A truncated subquery cannot prove absence.
 
 ## Tool Priority
 

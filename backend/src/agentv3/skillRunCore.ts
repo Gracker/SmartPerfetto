@@ -432,51 +432,14 @@ export type SkillRunOutcome =
     captureCount: number;
   });
 
-/**
- * Run a prepared Skill on the current trace and record its results. The
- * `beforeCommit` check runs after the Skill returned and before the first
- * artifact, capture or query review is written; a refusal there writes none of
- * them. Everything after it is synchronous, so a cancel that lands later
- * cannot interleave a partial commit.
- */
-export async function executePreparedSkillRun(
-  deps: SkillRunDeps,
-  prepared: PreparedSkillRun,
-  options: {
-    producer: EvidenceProducerContext;
-    signal?: AbortSignal;
-    afterExecute?: (durationMs: number) => void;
-    beforeCommit?: () => SkillRunCommitRefusal | undefined;
-    onDisplayArtifactStored?: (stored: StoredDisplayArtifact) => void;
-  },
-): Promise<SkillRunOutcome> {
-  const {skillId, effectiveParams, gate} = prepared;
-  const {producer, signal} = options;
-  const {artifactStore, outputLanguage} = deps;
-  const skillTraceProvenance = buildTraceProcessorQueryProvenance({
-    traceId: deps.traceId, traceSide: 'current', paneSide: deps.paneSide,
-  });
-  const skillStart = Date.now();
-  const executionContext = {
-    ...(deps.paneSide ? { __paneSide: deps.paneSide } : {}),
-    __outputLanguage: outputLanguage, __traceSide: 'current', signal,
-  };
-  const result = gate.processScope
-    ? await deps.skillExecutor.execute(skillId, deps.traceId, effectiveParams, executionContext, gate.processScope)
-    : await deps.skillExecutor.execute(skillId, deps.traceId, effectiveParams, executionContext);
-  const durationMs = Date.now() - skillStart;
-  options.afterExecute?.(durationMs);
-  const modelDisplayProjections = (result.displayResults || []).map(dr =>
-    projectEvidenceTableForModel(dr.data, evidenceTableFor(dr)));
-  const execution: SkillRunExecution = {result, durationMs, traceProvenance: skillTraceProvenance, modelDisplayProjections};
-  const refusal = options.beforeCommit?.();
-  if (refusal) return {...execution, status: 'commit_refused', reason: refusal};
-
-  // Artifact mode stores displayResults before any envelope is emitted so
-  // evidence meta can carry the same artifact ids that the model sees.
+/** Commit the same projected tables and locators for a single run or either half of a comparison. */
+export function storeSkillDisplayArtifacts(
+  skillId: string, result: SkillExecutionResult, modelDisplayProjections: SkillRunExecution['modelDisplayProjections'],
+  skillTraceProvenance: TraceProcessorQueryProvenance, producer: EvidenceProducerContext,
+  artifactStore: ArtifactStore | undefined, outputLanguage: OutputLanguage,
+  onDisplayArtifactStored?: (stored: StoredDisplayArtifact) => void,
+) {
   let captureCount = 0;
-  let diagnosticsArtifactId: string | undefined;
-  let synthesizeArtifacts: SkillRunSynthesizeArtifact[] | undefined;
   const artifactIdsByDisplayIndex: Array<string | undefined> = [];
   const evidenceRefIdsByDisplayIndex: Array<string | undefined> = [];
   const queryReviewsByDisplayIndex: Array<QueryReviewV1 | undefined> = [];
@@ -530,10 +493,61 @@ export async function executePreparedSkillRun(
       }
       artifactIdsByDisplayIndex[displayIndex] = artId;
       evidenceRefIdsByDisplayIndex[displayIndex] = evidenceRefId;
-      options.onDisplayArtifactStored?.({displayIndex, artifactId: artId, evidenceRefId, modelProjection});
+      onDisplayArtifactStored?.({displayIndex, artifactId: artId, evidenceRefId, modelProjection});
     });
   }
 
+  return {artifactIdsByDisplayIndex, evidenceRefIdsByDisplayIndex, queryReviewsByDisplayIndex, captureCount};
+}
+
+/**
+ * Run a prepared Skill on the current trace and record its results. The
+ * `beforeCommit` check runs after the Skill returned and before the first
+ * artifact, capture or query review is written; a refusal there writes none of
+ * them. Everything after it is synchronous, so a cancel that lands later
+ * cannot interleave a partial commit.
+ */
+export async function executePreparedSkillRun(
+  deps: SkillRunDeps,
+  prepared: PreparedSkillRun,
+  options: {
+    producer: EvidenceProducerContext;
+    signal?: AbortSignal;
+    afterExecute?: (durationMs: number) => void;
+    beforeCommit?: () => SkillRunCommitRefusal | undefined;
+    onDisplayArtifactStored?: (stored: StoredDisplayArtifact) => void;
+  },
+): Promise<SkillRunOutcome> {
+  const {skillId, effectiveParams, gate} = prepared;
+  const {producer, signal} = options;
+  const {artifactStore, outputLanguage} = deps;
+  const skillTraceProvenance = buildTraceProcessorQueryProvenance({
+    traceId: deps.traceId, traceSide: 'current', paneSide: deps.paneSide,
+  });
+  const skillStart = Date.now();
+  const executionContext = {
+    ...(deps.paneSide ? { __paneSide: deps.paneSide } : {}),
+    __outputLanguage: outputLanguage, __traceSide: 'current', signal,
+  };
+  const result = gate.processScope
+    ? await deps.skillExecutor.execute(skillId, deps.traceId, effectiveParams, executionContext, gate.processScope)
+    : await deps.skillExecutor.execute(skillId, deps.traceId, effectiveParams, executionContext);
+  const durationMs = Date.now() - skillStart;
+  options.afterExecute?.(durationMs);
+  const modelDisplayProjections = (result.displayResults || []).map(dr =>
+    projectEvidenceTableForModel(dr.data, evidenceTableFor(dr)));
+  const execution: SkillRunExecution = {result, durationMs, traceProvenance: skillTraceProvenance, modelDisplayProjections};
+  const refusal = options.beforeCommit?.();
+  if (refusal) return {...execution, status: 'commit_refused', reason: refusal};
+
+  // Artifact mode stores displayResults before any envelope is emitted so
+  // evidence meta can carry the same artifact ids that the model sees.
+  const displays = storeSkillDisplayArtifacts(skillId, result, modelDisplayProjections,
+    skillTraceProvenance, producer, artifactStore, outputLanguage, options.onDisplayArtifactStored);
+  const {artifactIdsByDisplayIndex, evidenceRefIdsByDisplayIndex, queryReviewsByDisplayIndex} = displays;
+  let captureCount = displays.captureCount;
+  let diagnosticsArtifactId: string | undefined;
+  let synthesizeArtifacts: SkillRunSynthesizeArtifact[] | undefined;
   // A bound value names where its source step's result was just stored.
   const displayLocators = new Map<string, {artifactId: string; evidenceRefId: string}>();
   (result.displayResults ?? []).forEach((dr, displayIndex) => {
