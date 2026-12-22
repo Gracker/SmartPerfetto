@@ -5644,7 +5644,8 @@ kbd.pf-keycap.pf-spacing-large {
   justify-content: space-between;
 }
 
-.ai-panel {
+.ai-panel,
+.ai-providers-dialog {
   --chat-bg: var(--pf-color-background);
   --chat-bg-secondary: var(--pf-color-background-secondary);
   --chat-bg-tertiary: var(--pf-color-background-tertiary);
