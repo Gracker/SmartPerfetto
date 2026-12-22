@@ -3,6 +3,7 @@
 
 import {randomUUID} from 'crypto';
 import os from 'os';
+import {bindChatGptPlan} from './chatGptTransport';
 
 import { uuidv4 } from '../../utils/uuid';
 import logger from '../../utils/logger';
@@ -259,6 +260,27 @@ export class ProviderService {
   private static VALID_TYPES: readonly ProviderType[] = PROVIDER_TYPES;
 
   create(input: ProviderCreateInput, scope?: ProviderScope): ProviderConfig {
+    return this.createProfile(input, scope);
+  }
+
+  /** Only the completed local OAuth flow can mint this profile. */
+  createChatGptProfile(id: string, model: string, scope: ProviderScope): ProviderConfig {
+    return this.createProfile({
+      name: 'ChatGPT', category: 'official', type: 'openai',
+      models: {primary: model, light: model},
+      connection: {agentRuntime: 'pi-agent-core', openaiProtocol: 'responses'},
+    }, scope, id);
+  }
+
+  changeChatGptModel(id: string, model: string, scope: ProviderScope): void {
+    this.runProviderMutation(() => this.store.beginMutationForProvider(id, scope, this.mutationOwner), () => {
+      const provider = this.store.get(id, scope);
+      if (!provider?.chatGptPlan) throw providerNotFound(id);
+      this.store.set({...provider, models: {primary: model, light: model}, updatedAt: new Date().toISOString()}, scope);
+    });
+  }
+
+  private createProfile(input: ProviderCreateInput, scope?: ProviderScope, planId?: string): ProviderConfig {
     if (!isPlainJsonObject(input as unknown)) throw invalidProviderRequest('Request body must be an object');
     if (typeof input.name !== 'string' || !input.name.trim()) throw invalidProviderRequest('Provider name is required');
     if (!input.type) throw invalidProviderRequest('Provider type is required');
@@ -279,7 +301,8 @@ export class ProviderService {
 
     const now = new Date().toISOString();
     const provider: ProviderConfig = {
-      id: uuidv4(),
+      id: planId ?? uuidv4(),
+      ...(planId ? {chatGptPlan: true as const} : {}),
       name: input.name.trim(),
       category: input.category,
       type: input.type,
@@ -319,6 +342,7 @@ export class ProviderService {
         const existing = this.store.get(id, scope);
         if (!existing) throw providerNotFound(id);
 
+        if (existing.chatGptPlan) throw invalidProviderRequest('Manage ChatGPT from its account settings.');
         const updated: ProviderConfig = {
           ...existing,
           updatedAt: new Date().toISOString(),
@@ -355,12 +379,13 @@ export class ProviderService {
     );
   }
 
-  delete(id: string, scope?: ProviderScope): void {
+  delete(id: string, scope?: ProviderScope, forgetPlan = false): void {
     this.runProviderMutation(
       () => this.store.beginMutationForProvider(id, scope, this.mutationOwner),
       () => {
         const existing = this.store.get(id, scope);
         if (!existing) throw providerNotFound(id);
+        if (existing.chatGptPlan && !forgetPlan) throw invalidProviderRequest('Sign out before removing ChatGPT.');
         if (existing.isActive) {
           throw invalidProviderRequest('Cannot delete the active provider. Deactivate or switch first.');
         }
@@ -667,6 +692,10 @@ export class ProviderService {
    * never persisted, so later edits to the provider keep applying.
    */
   private applyPiAgentCoreConnection(env: Record<string, string>, provider: ProviderConfig): void {
+    if (provider.chatGptPlan) {
+      bindChatGptPlan(env, provider.id, provider.models.primary);
+      return;
+    }
     if (provider.connection.piAgentCoreModulePath) {
       env.SMARTPERFETTO_PI_AGENT_CORE_MODULE_PATH = provider.connection.piAgentCoreModulePath;
     }

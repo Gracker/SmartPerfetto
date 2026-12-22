@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import express from 'express';
+import {localPlanOwner} from '../security/localPlanAccess';
+import {chatGptSessions} from '../services/providerManager/chatGptSessions';
+import {manageChatGpt} from '../services/providerManager/chatGptLogin';
+import {ChatGptError} from '../services/providerManager/chatGptOAuth';
 import {
   getProviderModelCatalogService,
   getProviderService,
@@ -85,7 +89,12 @@ router.get('/', (req, res) => {
   const svc = getProviderService();
   res.json({
     success: true,
-    providers: svc.list(providerScopeForRequest(req)).map(withProviderRecordFacts),
+    providers: svc.list(providerScopeForRequest(req)).map(provider => withProviderRecordFacts(
+      provider.chatGptPlan && localPlanOwner()
+        ? {...provider, chatGptSignedOut: chatGptSessions.signedOut(provider.id)}
+        : provider,
+    )),
+    ...(localPlanOwner() ? {chatGptAvailable: true} : {}),
     store: providerStoreState(),
   });
 });
@@ -186,12 +195,31 @@ router.post('/local-import/import', async (req, res) => {
   }
 });
 
+router.post('/chatgpt/:action', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const action = req.params.action;
+  if (!['logout', 'forget', 'cancel'].includes(action) && !requireAiEnabledForHttp(res, 'provider_test')) return;
+  try {
+    const result = await manageChatGpt(getProviderService(), providerScopeForRequest(req), action, req.body ?? {});
+    if ('providerId' in result && result.providerId) {
+      recordProviderAudit(requireRequestContext(req), 'provider.activated', result.providerId, {source: 'chatgpt'});
+    }
+    res.json({success: true, ...result});
+  } catch (error) {
+    const code = error instanceof ChatGptError ? error.code : 'unavailable';
+    res.status(code === 'unavailable' ? 403 : 400).json({success: false, code: 'chatgpt_' + code});
+  }
+});
+
 router.get('/:id/models', async (req, res) => {
   const svc = getProviderService();
   const scope = providerScopeForRequest(req);
   const provider = svc.getRaw(req.params.id, scope);
   if (!provider) {
     return res.status(404).json({success: false, error: 'Provider not found'});
+  }
+  if (provider.chatGptPlan) {
+    return res.json({success: true, providerId: provider.id, models: [{id: provider.models.primary, name: provider.models.primary, tier: 'primary'}]});
   }
   const template = officialTemplates.find(item => item.type === provider.type);
   if (!template) {

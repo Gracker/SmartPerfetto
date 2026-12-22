@@ -974,6 +974,9 @@ Legacy base path: `/api/v1/providers`. New integrations should prefer
 | `POST` | `/:id/runtime` | Update runtime pinning |
 | `POST` | `/:id/rotate-secret` | Rotate provider secret |
 | `POST` | `/:id/test` | Test a provider; returns `AI_DISABLED` without provider network calls when AI is disabled |
+| `POST` | `/chatgpt/login`, `/chatgpt/status`, `/chatgpt/cancel` | Local browser only. Start registration or reconnect by providerId. Poll or cancel by attempt. OAuth tokens stay on the server. |
+| `POST` | `/chatgpt/connect`, `/chatgpt/models`, `/chatgpt/select` | Connect with attempt and model, or list and select authorized models by providerId. Connect and select activate the profile. |
+| `POST` | `/chatgpt/logout`, `/chatgpt/forget` | Clear the local session by providerId and report revocation. Forget also removes the inactive registration. |
 | `GET` | `/local-import/capability` | Whether importing local AI tool configuration is available, and which files it would read |
 | `POST` | `/local-import/scan` | After a user click, reads the Claude Code and Codex configuration and returns candidates (endpoint, model, whether a key exists); never a key |
 | `POST` | `/local-import/import` | `{candidateId, models?}`: re-reads and checks the configuration, then creates an inactive provider after a native confirmation; `imported: false` when declined |

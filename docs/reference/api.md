@@ -835,6 +835,9 @@ Legacy base path: `/api/v1/providers`。新集成优先使用
 | `POST` | `/:id/runtime` | 更新 provider runtime pinning |
 | `POST` | `/:id/rotate-secret` | 轮换 provider secret |
 | `POST` | `/:id/test` | 测试 provider；AI disabled 时返回 `AI_DISABLED` 且不发起 provider 网络请求 |
+| `POST` | `/chatgpt/login`、`/chatgpt/status`、`/chatgpt/cancel` | 限本机浏览器。注册或按 providerId 重连，用 attempt 查询进度或取消。OAuth 令牌仅留在后端。 |
+| `POST` | `/chatgpt/connect`、`/chatgpt/models`、`/chatgpt/select` | 用 attempt 和 model 确认登录，或按 providerId 列出及选择可用模型。确认和选模均会激活该配置。 |
+| `POST` | `/chatgpt/logout`、`/chatgpt/forget` | 按 providerId 退出，清除本地令牌并返回撤销结果。forget 同时移除未激活的账号记录。 |
 | `GET` | `/local-import/capability` | 本机 AI 工具配置导入是否可用，可用时返回将读取的文件路径 |
 | `POST` | `/local-import/scan` | 用户点击后读取 Claude Code 和 Codex 配置，返回候选（端点、模型、是否有 key）；不返回 key |
 | `POST` | `/local-import/import` | `{candidateId, models?}`：重新读取并校验配置，经系统原生确认框后创建未激活的 provider；用户拒绝时 `imported: false` |

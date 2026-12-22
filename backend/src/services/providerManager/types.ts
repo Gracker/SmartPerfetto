@@ -102,6 +102,7 @@ export type ProviderType =
   | 'custom';
 
 export interface ProviderConfig {
+  chatGptPlan?: true;
   id: string;
   name: string;
   category: 'official' | 'custom';

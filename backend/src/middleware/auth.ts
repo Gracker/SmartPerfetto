@@ -4,6 +4,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
+import {withLocalPlanAccess} from '../security/localPlanAccess';
 import type { IncomingMessage } from 'http';
 import { ErrorResponse } from '../types';
 import {
@@ -415,7 +416,7 @@ export const authenticate = async (
 
   if (isKeylessLocalMode()) {
     attachIdentity(req, makeDevIdentity());
-    next();
+    withLocalPlanAccess(req, requireRequestContext(req), next);
     return;
   }
   const configuredKey = process.env[SMARTPERFETTO_API_KEY_ENV];
@@ -431,7 +432,7 @@ export const authenticate = async (
   }
 
   attachIdentity(req, makeStaticApiKeyIdentity(req, providedKey));
-  next();
+  withLocalPlanAccess(req, requireRequestContext(req), next);
 };
 
 export const attachRequestContext = authenticate;

@@ -32,7 +32,7 @@
 
 分析统一运行在 Pi Agent Core 上，第一次只需选一个模型来源：UI Provider Manager、一个 Claude-compatible env block、一个 OpenAI-compatible env block，或显式 Pi model 配置。
 
-Provider Manager 或 env 中需要显式配置 API key/token，或 Bedrock/Vertex 认证。已有 Claude Code 登录态或仅填写 Base URL 都不代表已配置（本地 OpenAI-compatible endpoint 可省略 key）。
+本机源码版或免安装版可在模型提供商中选择 **使用 ChatGPT 登录**，授权套餐额度并选择模型。其他云端模型请在 Provider Manager 或 env 中配置 API key/token 或 Bedrock/Vertex 认证。已有 Claude Code 登录态或仅填写 Base URL 都不代表已配置（本地 OpenAI-compatible endpoint 可省略 key）。
 
 如果选择 env 配置方式，创建 env 文件：
 

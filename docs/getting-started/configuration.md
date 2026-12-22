@@ -16,6 +16,7 @@ Pi Agent Core 是唯一的分析 runtime。你配置的是**模型 endpoint**：
 | 你现在有什么 | 推荐选择 | 需要配置 |
 |---|---|---|
 | 不想碰 env、正在用 Docker 或免安装包 | UI Provider Manager | 在 `Providers` 页填写 provider key，测试后激活 |
+| 本机有符合条件的 ChatGPT 账号 | 使用 ChatGPT 登录 | 授权使用套餐额度，选择模型 |
 | Anthropic API key 或 Claude/Anthropic-compatible provider | Anthropic-compatible endpoint | `ANTHROPIC_*` + `CLAUDE_*` |
 | OpenAI API key、Ollama 或 OpenAI-compatible provider | OpenAI-compatible endpoint | `OPENAI_*`（`OPENAI_AGENTS_PROTOCOL` 选择 `responses` 或 `chat_completions`） |
 | AWS Bedrock 或 Google Vertex | 云厂商 endpoint | Provider Manager 的 Bedrock/Vertex profile，或 `CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` env |
@@ -386,6 +387,14 @@ OpenCode 与 Qoder 引擎已删除：`SMARTPERFETTO_AGENT_RUNTIME=opencode|qoder
 Pi。OpenCode 配置中的 OpenAI-compatible 字段（或 model JSON 中的 `baseURL` / `modelID` /
 `apiKey`）会换算为 Pi 的 Chat Completions 模型；Qoder 使用自己的服务，无法换算，需要改为
 Anthropic- 或 OpenAI-compatible endpoint。
+
+### 在本机使用 ChatGPT 套餐
+
+单人使用源码版或免安装版时，打开 **Settings → 模型提供商 → 使用 ChatGPT 登录**。在 OpenAI 页面允许使用套餐额度，五分钟内回到 SmartPerfetto，从账号可用的模型中选择一个并点击 **启用此模型**。新建对话或打开 Trace 即可提问。**测试连接**也会消耗套餐额度。Pi 直接调用官方 Responses API，无需安装 Codex 或填写 OpenAI API Key。
+
+仅授权时使用的浏览器可以消费额度。请使用本机回环地址和默认工作区。Docker、多人部署、CLI 和无人值守任务不能使用这份授权。后端在本机加密保存令牌，按需续期。浏览器单独保存本机绑定信息。更换浏览器或清除网站数据后，请使用同一账号重新登录。安全存储不可用时，请检查系统钥匙串。
+
+点击 **管理用量** 可查看[额度和额外付费设置](https://chatgpt.com/settings/usage)。达到限额或登录失效时，套餐请求会停止。**退出登录** 会清除本机令牌并尝试远端撤销。如未确认撤销，请在 ChatGPT 设置中断开连接。切换到其他提供商或系统默认后可移除账号记录。更换账号前请先移除原记录。已有会话保留原提供商绑定。
 
 ### 从本机 AI 工具导入 Provider
 

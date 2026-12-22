@@ -17,6 +17,7 @@ Vertex) with its model ID and credential form. Pick one source for your first se
 | What you have | Recommended path | What to configure |
 |---|---|---|
 | You do not want to edit env files, or you use Docker/portable packages | UI Provider Manager | Add the provider key on the `Providers` tab, test it, then activate it |
+| Eligible ChatGPT account on this computer | Continue with ChatGPT | Approve plan usage and choose a model |
 | Anthropic API key or a Claude/Anthropic-compatible provider | Anthropic-compatible endpoint | `ANTHROPIC_*` + `CLAUDE_*` |
 | OpenAI API key, Ollama, or an OpenAI-compatible provider | OpenAI-compatible endpoint | `OPENAI_*` (`OPENAI_AGENTS_PROTOCOL` selects `responses` or `chat_completions`) |
 | AWS Bedrock or Google Vertex | Cloud endpoint | A Bedrock/Vertex Provider Manager profile, or `CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` env |
@@ -457,6 +458,14 @@ The OpenCode and Qoder engines are removed: `SMARTPERFETTO_AGENT_RUNTIME=opencod
 maps to Pi. An OpenCode configuration's OpenAI-compatible fields (or the `baseURL` / `modelID` /
 `apiKey` in its model JSON) become a Pi Chat Completions model; Qoder used its own service and
 cannot be translated, so switch it to an Anthropic- or OpenAI-compatible endpoint.
+
+### Use a ChatGPT plan locally
+
+In a single-user source or portable installation, open **Settings → Providers → Continue with ChatGPT**. In the OpenAI tab, approve plan usage. Return within five minutes, choose a model offered to your account and click **Use this model**. Start a new conversation or open a trace and ask the assistant. **Test connection** also uses your plan. Pi calls the public Responses API directly. No Codex installation or OpenAI API key is required.
+
+Only the browser that connected the account can spend the plan. Use the default workspace on loopback. Docker, shared deployments, CLI and unattended jobs cannot use this login. The backend encrypts tokens locally and refreshes them on demand. The browser holds a separate local binding. Changing browser or clearing site data requires another sign-in with the same account. If secure storage fails, check the operating system keyring.
+
+Use **Manage usage** to check [limits and credit settings](https://chatgpt.com/settings/usage). A limit or expired login stops plan requests. **Sign out** clears local tokens and attempts remote revocation. Disconnect in ChatGPT settings if revocation is unconfirmed. Switch to another provider or System Default before removing the saved registration. To use a different account, remove that registration first. Existing conversations keep their original provider pins.
 
 ### Import A Provider From Local AI Tools
 

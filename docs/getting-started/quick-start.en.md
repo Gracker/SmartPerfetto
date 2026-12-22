@@ -35,7 +35,7 @@ Initialize the submodule only when you need to modify the AI Assistant frontend 
 
 Analysis always runs on Pi Agent Core, so for first setup pick one model source: UI Provider Manager, one Claude-compatible env block, one OpenAI-compatible env block, or an explicit Pi model configuration.
 
-Provider Manager or env must carry an explicit API key/auth token or Bedrock/Vertex configuration. Claude Code login and a Base URL alone are not a configuration (a local OpenAI-compatible endpoint can omit the key).
+On a local source or portable installation, eligible users can choose **Continue with ChatGPT** in Providers, approve plan usage and select a model. Other hosted models require explicit provider credentials in Provider Manager or env. Claude Code login and a Base URL alone are not a configuration (a local OpenAI-compatible endpoint can omit the key).
 
 If you choose env configuration, create the env file:
 

@@ -3,6 +3,7 @@
 // This file is part of SmartPerfetto. See LICENSE for details.
 
 import {access} from 'node:fs/promises';
+import {planTransport} from '../../../services/providerManager/chatGptTransport';
 import {isDeepStrictEqual} from 'node:util';
 import {resolveModelExecutionProfile, type ReasoningEffort, type ReasoningSetting, type ResolveModelExecutionProfileInput} from '../../../services/providerManager/modelExecutionProfile';
 import {resolveModelExecutionPolicy, type ModelExecutionPolicyReceipt} from '../../modelExecutionPolicy';
@@ -737,6 +738,11 @@ export async function createPiAgentCoreProviderRuntime(
   const model = withDocumentedOfficialGlmCompat(asPiModel(await resolvePiModelRecord(config, moduleLoader)));
   const api = model.api as SupportedPiApi;
   const providerId = model.provider;
+  const chatGptFetch = planTransport(env, config.apiKeyEnv, model);
+  if (chatGptFetch) {
+    Object.assign(model, {compat: {...model.compat, supportsMidConvoSystemMessages: true,
+      supportsAdditionalTools: true, supportsToolSearch: false}});
+  }
   if (config.credential && (config.apiKey || config.apiKeyEnv)) {
     throw new Error('Pi credential cannot be combined with apiKey or apiKeyEnv');
   }
@@ -894,6 +900,10 @@ export async function createPiAgentCoreProviderRuntime(
       } catch {throw new PiModelExecutionConfigurationError();}
       try {policy?.onExecutionPolicy?.(selected.receipt);} catch { /* Observers never change a stream. */ }
       const scopedOptions: SimpleStreamOptions = {...options};
+      if (chatGptFetch) {
+        scopedOptions.fetch = chatGptFetch;
+        scopedOptions.maxRetries = 0;
+      }
       scopedOptions.maxRetries ??= PI_PROVIDER_MAX_RETRIES;
       if (streamMaxTokens !== undefined) scopedOptions.maxTokens = streamMaxTokens;
       if (requestedLevel && requestedLevel !== 'off') scopedOptions.reasoning = requestedLevel;

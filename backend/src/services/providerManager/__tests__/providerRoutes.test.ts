@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import { jest } from '@jest/globals';
 import request from 'supertest';
 import express from 'express';
@@ -65,6 +67,20 @@ describe('Provider Routes', () => {
     restoreEnvValue('SMARTPERFETTO_AI_ENABLED', originalEnv.aiEnabled);
     resetProviderService();
     await fsp.rm(dir, { recursive: true, force: true });
+  });
+
+  it('connects a ChatGPT plan through the official callback and streams through Pi without exposing or falling back to keys', async () => {
+    const cwd = path.resolve(__dirname, '../../../..');
+    await promisify(execFile)(process.execPath, ['--import', 'tsx', 'tests/helpers/chatGptPlanScenario.ts'], {
+      cwd, timeout: 40000, env: {
+        PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: dir, NODE_ENV: 'test',
+        SMARTPERFETTO_FRONTEND_PORT: '17887', PROVIDER_DATA_DIR_OVERRIDE: dir,
+        SMARTPERFETTO_BACKEND_DATA_DIR: dir, SMARTPERFETTO_DATA_DIR: dir,
+        SMARTPERFETTO_SECRET_STORE_DIR: path.join(dir, 'secrets'),
+        SMARTPERFETTO_SECRET_STORE_MASTER_KEY: 'ephemeral-test-key',
+        OPENAI_API_KEY: 'sk-never-use-ambient',
+      },
+    });
   });
 
   it('refuses a local AI tool scan or import without a local page origin', async () => {

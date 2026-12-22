@@ -12765,6 +12765,70 @@ tr.detail-row .expanded-empty.compact .empty-sections {
     border-top: none;
     border-left: 1px solid var(--pf-color-border);
   }
+}
+.ai-plan {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 14px;
+  background: var(--pf-color-background-secondary);
+  border: 1px solid var(--pf-color-border);
+  border-radius: 8px;
+  color: var(--pf-color-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ai-plan .ai-plan-title, .ai-plan .ai-plan-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-plan .ai-plan-title strong {
+  font-size: 15px;
+}
+.ai-plan .ai-plan-title a {
+  margin-left: auto;
+}
+.ai-plan .ai-plan-error {
+  color: var(--pf-color-danger);
+}
+.ai-plan button, .ai-plan select {
+  padding: 7px 12px;
+  background: var(--pf-color-background);
+  color: var(--pf-color-text);
+  border: 1px solid var(--pf-color-border);
+  border-radius: 8px;
+  font: inherit;
+  max-width: 100%;
+  cursor: pointer;
+}
+.ai-plan button:hover, .ai-plan select:hover {
+  border-color: var(--pf-color-primary);
+}
+.ai-plan button:disabled, .ai-plan select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ai-plan button.ai-plan-primary {
+  background: var(--pf-color-text);
+  color: var(--pf-color-background);
+  border-color: transparent;
+}
+
+a.ai-plan-usage {
+  color: var(--pf-color-primary);
+  font-size: 12px;
+  white-space: nowrap;
+  text-decoration: underline;
+}
+
+.ai-plan-indicator {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--pf-color-text-muted);
+  font-size: 12px;
 }/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 Gracker (Chris) */
 .pf-perfetto-chat-page {
