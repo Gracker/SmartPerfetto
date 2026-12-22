@@ -80,6 +80,10 @@ Microsoft 的说明见
 启动后，在首页左侧 **Settings → 模型提供商** 打开管理窗口。也可以点顶栏
 **AI Assistant**，再点 **AI 对话** 页的 **模型提供商**。完成配置后再加载 Trace。
 
+要**用 ChatGPT 订阅接入 OpenAI**，点击 **使用 ChatGPT 登录**，在 OpenAI 页面授权使用套餐额度。回到 SmartPerfetto 选择模型，点击 **启用此模型**，即可跳过下方 API Key 步骤。详见 [ChatGPT 订阅条件与用量](configuration.md#在本机使用-chatgpt-套餐)。
+
+**使用 API Key 接入**
+
 1. 选择与账号匹配的 Provider，并以厂商控制台给出的协议、Base URL 和模型 ID 为准。
 2. 填写 **Provider API Key**。Connection 页的 backend auth token 不是模型厂商 key，
    只有部署者设置了 SMARTPERFETTO_API_KEY 才需要填写。
@@ -204,7 +208,7 @@ node.exe、.node 或 trace_processor_shell.exe 混用。
 
 ### Provider 保存了但不能分析
 
-确认 Provider 已测试且 active；核对 runtime、Base URL、模型 ID、协议和代理。
+若使用 ChatGPT 订阅，确认窗口显示 **正在使用 ChatGPT 套餐**，并检查 **管理用量** 中的限额。若使用 API Key，确认 Provider 已测试且 active，并核对 runtime、Base URL、模型 ID、协议和代理。
 Connection 中的 backend auth token 不能代替 Provider API key。公司代理或 TLS 中间人
 环境可能需要管理员提供可信 CA；不要关闭 TLS 校验。
 

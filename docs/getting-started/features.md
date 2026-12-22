@@ -271,6 +271,7 @@ SmartPerfetto 支持在 UI 中管理模型 provider，也支持通过 `.env` 配
 
 效果：
 
+- 本机源码版和支持此功能的免安装版可[使用 ChatGPT 订阅接入 OpenAI](configuration.md#在本机使用-chatgpt-套餐)，无需 API Key。
 - 可以接入 Anthropic、Claude/Anthropic-compatible provider、OpenAI/OpenAI-compatible provider。
 - 分析统一运行在 Pi Agent Core 上；已有 provider 和 env 在读取时自动迁移，无法换算的 Qoder/OpenCode 记录需要改填 endpoint。
 - UI 中激活的 Provider Manager profile 优先于 `.env`。

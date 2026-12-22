@@ -290,6 +290,7 @@ Entry points:
 
 Output:
 
+- On local source and supported portable builds, [use a ChatGPT subscription](configuration.en.md#use-a-chatgpt-plan-locally) to run OpenAI models without an API key.
 - Supports Anthropic, Claude/Anthropic-compatible providers, and OpenAI/OpenAI-compatible providers.
 - Analysis always runs on Pi Agent Core; existing providers and env migrate on read, and an unconvertible Qoder/OpenCode record needs an endpoint.
 - The active Provider Manager profile takes priority over `.env`.

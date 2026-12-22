@@ -187,7 +187,7 @@ Windows 用户操作以 [Windows 配置与运行指南](../getting-started/windo
 - Linux：`${XDG_DATA_HOME:-~/.local/share}/smartperfetto` 和
   `${XDG_STATE_HOME:-~/.local/state}/smartperfetto/logs`。
 
-在首页左侧 **Settings → 模型提供商** 保存、测试并激活 Provider 后，就可以加载 Trace 开始 AI 分析。需要 env 凭证时，在对应用户数据目录
+打开首页左侧 **Settings → 模型提供商**。支持订阅登录的版本可以[用 ChatGPT 订阅接入 OpenAI](../getting-started/configuration.md#在本机使用-chatgpt-套餐)，无需 API Key。使用 API 凭据时，保存、测试并激活 Provider。需要 env 凭证时，在对应用户数据目录
 创建 `env` 文件后重启启动器。
 
 便携包启动时会将可写的上传目录通过 `UPLOAD_DIR` 传给后端，并在用户数据根目录下

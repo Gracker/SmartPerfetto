@@ -8,7 +8,7 @@
 
 - **Windows 桌面用户**：优先下载 `windows-x64` 免安装包。打开
   [Latest Release](https://github.com/Gracker/SmartPerfetto/releases/latest)，下载并校验
-  SHA256，全部解压，运行 `SmartPerfetto.exe`，在首页左侧 **Settings → 模型提供商** 保存、测试并激活 Provider，
+  SHA256，全部解压，运行 `SmartPerfetto.exe`，在首页左侧 **Settings → 模型提供商** 选择 ChatGPT 订阅或配置 API Key，
   再加载 trace。完整步骤见 [Windows 配置与运行指南](windows.md)。
 - **macOS 或 Linux 桌面用户**：下载对应的 `macos-arm64` 或 `linux-x64` 免安装包，包内带 Node.js、
   后端、预构建 UI 和 trace processor；平台要求见 [平台兼容与验证边界](../reference/platform-compatibility.md)。
@@ -30,9 +30,15 @@
 
 ## 3. 准备模型配置
 
-分析统一运行在 Pi Agent Core 上，第一次只需选一个模型来源：UI Provider Manager、一个 Claude-compatible env block、一个 OpenAI-compatible env block，或显式 Pi model 配置。
+**已有 ChatGPT Plus 或 Pro 订阅？** 符合条件的账号可以直接用订阅额度接入 OpenAI，无需 API Key。使用本机源码版或支持此功能的免安装版时，跳过下方 env 配置，先启动 SmartPerfetto。
 
-本机源码版或免安装版可在模型提供商中选择 **使用 ChatGPT 登录**，授权套餐额度并选择模型。其他云端模型请在 Provider Manager 或 env 中配置 API key/token 或 Bedrock/Vertex 认证。已有 Claude Code 登录态或仅填写 Base URL 都不代表已配置（本地 OpenAI-compatible endpoint 可省略 key）。
+1. 打开 **Settings → 模型提供商 → 使用 ChatGPT 登录**。
+2. 在 OpenAI 页面授权使用 ChatGPT 套餐额度。
+3. 返回 SmartPerfetto，选择模型并点击 **启用此模型**。新建对话或打开 Trace 即可提问。
+
+[查看订阅用量和登录排障](configuration.md#在本机使用-chatgpt-套餐)。Docker、多人部署和 CLI 请使用独立凭据。
+
+分析统一运行在 Pi Agent Core 上。使用**其他接入方式**时，可以在 UI 中添加提供商，或通过环境变量配置 Anthropic、OpenAI API、兼容端点、Bedrock、Vertex 或自定义 Pi 模型。Claude Code 登录态不能替代凭据，本地 OpenAI-compatible 端点可省略 key。
 
 如果选择 env 配置方式，创建 env 文件：
 
@@ -80,7 +86,7 @@ Docker image 已包含固定 trace processor 和提交版 UI；不需要宿主�
 
 步骤 1：打开 `http://localhost:10000`。
 
-步骤 2：如果还没有配置模型，在首页左侧 **Settings → 模型提供商** 添加、保存、测试并激活 Provider。无需先导入 Trace。
+步骤 2：如果还没有配置模型，打开首页左侧 **Settings → 模型提供商**。本机源码版可按第 3 节使用 ChatGPT 订阅，也可以添加、测试并激活 API 提供商。Docker 请使用 API 或云平台凭据。
 
 步骤 3：加载 Perfetto Trace，打开时间线的 AI Assistant。
 

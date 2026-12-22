@@ -2,7 +2,7 @@
 
 [English](configuration.en.md) | [中文](configuration.md)
 
-Analysis runs on Pi Agent Core, which requires explicit provider credentials through the Provider Manager attached to the running instance or through env in every run mode. Claude Code login and a Base URL alone do not configure a model.
+**OpenAI supports two ways to connect.** Use your [ChatGPT subscription](#use-a-chatgpt-plan-locally) in the local Web UI without an API key, or configure an OpenAI API key for separate API billing. Both use Pi Agent Core. Claude Code sign-in or a Base URL alone does not configure a model.
 
 Windows portable users should complete download, extraction, and startup through the
 [Windows guide](windows.en.md), then use the Provider fields on this page. Do not copy Unix
@@ -16,12 +16,31 @@ Vertex) with its model ID and credential form. Pick one source for your first se
 
 | What you have | Recommended path | What to configure |
 |---|---|---|
-| You do not want to edit env files, or you use Docker/portable packages | UI Provider Manager | Add the provider key on the `Providers` tab, test it, then activate it |
-| Eligible ChatGPT account on this computer | Continue with ChatGPT | Approve plan usage and choose a model |
+| Eligible ChatGPT subscription on this computer | [Continue with ChatGPT](#use-a-chatgpt-plan-locally) | Approve plan usage and choose a model. No API key required. |
+| A provider key you want to save in the UI | UI Provider Manager | Add the key in **Providers**, test the connection and activate the profile |
 | Anthropic API key or a Claude/Anthropic-compatible provider | Anthropic-compatible endpoint | `ANTHROPIC_*` + `CLAUDE_*` |
 | OpenAI API key, Ollama, or an OpenAI-compatible provider | OpenAI-compatible endpoint | `OPENAI_*` (`OPENAI_AGENTS_PROTOCOL` selects `responses` or `chat_completions`) |
 | AWS Bedrock or Google Vertex | Cloud endpoint | A Bedrock/Vertex Provider Manager profile, or `CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` env |
 | A complete Pi model configuration | Explicit Pi model | `piAgentCoreModelJson` on a custom Provider Manager profile, or `SMARTPERFETTO_PI_AGENT_CORE_MODEL_JSON` |
+
+### Use a ChatGPT plan locally
+
+Eligible ChatGPT Plus and Pro subscribers can use their plan for OpenAI requests in the local Web UI. Use a source build or a portable version that includes **Continue with ChatGPT**. Pi calls the OpenAI Responses API directly. You can skip Codex CLI installation, local tool imports and `OPENAI_*` configuration.
+
+1. Open **Settings → Providers → Continue with ChatGPT**. With a trace open, go to **AI Assistant Settings → Providers**.
+2. On OpenAI’s page, sign in and **allow SmartPerfetto to use your ChatGPT plan**. Signing in alone does not grant usage. If the browser blocks the popup, select **Open sign-in page**.
+3. Return within five minutes, choose a model from your account’s list and click **Use this model**. This activates the profile.
+4. Check for **Using ChatGPT plan** and the model name. Start a new conversation or load a trace and ask a question. Existing conversations keep their original provider.
+
+**Analysis and connection tests both use your plan** and send the required context to OpenAI. Open [Manage usage](https://chatgpt.com/settings/usage) to review limits and any permission to spend additional credits. SmartPerfetto does not switch to a paid API key when plan usage stops. See [OpenAI’s plan usage guide](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites).
+
+**If the button is missing**, check that the build includes this feature. Use the launcher’s local address (`127.0.0.1` or `localhost`) in the default workspace. Docker, shared deployments, the CLI and unattended jobs cannot use this login.
+
+The backend encrypts tokens locally and renews them on demand. Only the browser that authorized the account can use the plan.
+
+- **Sign in again** with the same account after switching browsers or clearing site data. If secure storage fails, check your system keyring.
+- **Sign out** clears local tokens and requests remote revocation. If revocation is unconfirmed, disconnect SmartPerfetto in ChatGPT settings.
+- To **change accounts**, sign out, switch to another provider or **System Default**, then select **Remove account** and sign in again.
 
 ### Migrating from a retired runtime
 
@@ -80,7 +99,7 @@ tab is optional; fill it only when the backend was started with
 credentials can come from the backend/Docker env
 files below, or from Provider Manager profiles created in the frontend.
 
-For beginners, the UI path is the least ambiguous:
+Follow these steps to **configure a provider with an API key**. Skip them if you [use a ChatGPT plan](#use-a-chatgpt-plan-locally).
 
 1. Start SmartPerfetto; portable packages use the actual `Open:` URL printed by the launcher, while Docker defaults to `http://localhost:10000`.
 2. Before loading a trace, open **Settings → Providers** in the home page sidebar, or use **AI Assistant** in the top bar and choose **Providers** in AI Conversation. Click **Add Provider**. With a trace open, use **AI Assistant Settings → Providers** in the timeline.
@@ -365,7 +384,7 @@ The table below is a manual-env and troubleshooting reference, not a checklist y
 
 Provider docs may use `ANTHROPIC_MODEL` / `ANTHROPIC_DEFAULT_HAIKU_MODEL`, but SmartPerfetto uses `CLAUDE_MODEL` / `CLAUDE_LIGHT_MODEL`. Models must reliably support streaming output and tool/function calling.
 
-OpenAI official API:
+**OpenAI API billing** uses the key below. To use your [ChatGPT subscription](#use-a-chatgpt-plan-locally), skip this block.
 
 ```bash
 OPENAI_API_KEY=sk-your-openai-key
@@ -459,14 +478,6 @@ maps to Pi. An OpenCode configuration's OpenAI-compatible fields (or the `baseUR
 `apiKey` in its model JSON) become a Pi Chat Completions model; Qoder used its own service and
 cannot be translated, so switch it to an Anthropic- or OpenAI-compatible endpoint.
 
-### Use a ChatGPT plan locally
-
-In a single-user source or portable installation, open **Settings → Providers → Continue with ChatGPT**. In the OpenAI tab, approve plan usage. Return within five minutes, choose a model offered to your account and click **Use this model**. Start a new conversation or open a trace and ask the assistant. **Test connection** also uses your plan. Pi calls the public Responses API directly. No Codex installation or OpenAI API key is required.
-
-Only the browser that connected the account can spend the plan. Use the default workspace on loopback. Docker, shared deployments, CLI and unattended jobs cannot use this login. The backend encrypts tokens locally and refreshes them on demand. The browser holds a separate local binding. Changing browser or clearing site data requires another sign-in with the same account. If secure storage fails, check the operating system keyring.
-
-Use **Manage usage** to check [limits and credit settings](https://chatgpt.com/settings/usage). A limit or expired login stops plan requests. **Sign out** clears local tokens and attempts remote revocation. Disconnect in ChatGPT settings if revocation is unconfirmed. Switch to another provider or System Default before removing the saved registration. To use a different account, remove that registration first. Existing conversations keep their original provider pins.
-
 ### Import A Provider From Local AI Tools
 
 If Claude Code or Codex already uses a third-party key, including through CC Switch, choose **Import from local AI tools** in Provider Management. The button appears only on local source and portable installs.
@@ -476,7 +487,7 @@ If Claude Code or Codex already uses a third-party key, including through CC Swi
 | When files are read | Only after you read the notice and click **Scan**; never at startup |
 | What is read | `env` and `model` in `~/.claude/settings.json`; the model and `model_providers` in `~/.codex/config.toml`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` of the backend process are honored |
 | Never read | CC Switch databases, Keychain, `.credentials.json`, `auth.json`, environment variables; `apiKeyHelper` is not run |
-| Not importable | Subscription logins, keys supplied by `env_key` or `apiKeyHelper`, and CC Switch routing mode (the file only holds a `PROXY_MANAGED` placeholder). Add these manually |
+| Not importable | For a ChatGPT subscription, choose [Continue with ChatGPT](#use-a-chatgpt-plan-locally). The scanner skips subscription sessions, keys supplied by `env_key` or `apiKeyHelper`, and CC Switch’s `PROXY_MANAGED` placeholder |
 | Where the key goes | Never to the page. A native dialog shows the endpoint and model; after you confirm, the key is saved in plain text to the local `providers.json` with mode `0600` (on Windows, protected by the user directory's permissions) |
 | After import | The connection is tested and you decide whether to activate it. This is a one-time copy that does not follow later changes |
 
@@ -511,7 +522,7 @@ Read these `/api/runtime-health` fields before debugging provider complaints:
 | `openai_responses` | Uses the OpenAI Responses API |
 | `openai_chat_completions_compatible` | Uses a Chat Completions-compatible endpoint |
 | `pi-agent-core` | Uses Pi Agent Core (a model from the provider, env, or an explicit model JSON) through the shared SmartPerfetto analysis pipeline |
-| `unconfigured` | No explicit provider credentials. Configure an API key/auth token or a supported cloud provider before analysis |
+| `unconfigured` | No provider credentials. Connect an eligible ChatGPT plan locally or configure an API key, token or supported cloud provider |
 
 ### Temporarily Disable Model-Backed Analysis
 

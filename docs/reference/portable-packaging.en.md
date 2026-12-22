@@ -214,7 +214,7 @@ packaging and operations path contract only.
 - Linux: `${XDG_DATA_HOME:-~/.local/share}/smartperfetto` and
   `${XDG_STATE_HOME:-~/.local/state}/smartperfetto/logs`.
 
-Open **Settings → Providers** in the home page sidebar. Save, test, and activate a provider before loading a trace for AI analysis. For env
+Open **Settings → Providers** in the home page sidebar. For OpenAI, [connect your ChatGPT plan](../getting-started/configuration.en.md#use-a-chatgpt-plan-locally) without an API key on supported builds. For API access, save, test and activate a provider. For env
 credentials, create an `env` file in the platform user data directory and
 restart the launcher.
 

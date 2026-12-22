@@ -15,6 +15,8 @@
 SmartPerfetto 在 Perfetto Trace 之上增加 AI 分析层。加载 Trace、用自然语言提问，
 即可获得包含 SQL 结果、Skill 输出、根因推理和优化建议的证据化结论。
 
+**用 ChatGPT 订阅接入 OpenAI，无需 API Key。** 符合条件的 ChatGPT Plus、Pro 用户可在本机源码版或支持此功能的免安装版中[授权使用订阅额度](docs/getting-started/configuration.md#在本机使用-chatgpt-套餐)，直接分析 Trace。
+
 **带上你自己的手机／团队知识库。** 把设备专有 tag 定义、Trace 片段说明和版本差异整理成
 文档，在 AI Assistant 的上下文控件 →“管理…”→“文档知识库”添加并建立索引，再按轮选择。
 模型可检索资料解释具体含义，答案附文件与行号，回答下方显示检索交付数和答案引用情况。
@@ -120,12 +122,12 @@ npm install -g @gracker/smartperfetto --allow-scripts=better-sqlite3
 
 ### 2. 配置一个 AI Provider
 
-Web UI 启动后，在首页左侧 **Settings → 模型提供商** 添加 Provider，依次保存、测试并激活。
-这一步可以在加载 Trace 前完成。也可以从顶栏 **AI Assistant** 进入 **AI 对话**，点击
-**模型提供商**。本地源码运行可在 `backend/.env` 配置凭据；Claude Code 登录态不能作为模型已配置的依据。
-分析统一运行在 Pi Agent Core 上，第一次启动只选一条 Provider 路径，按
-[配置指南](docs/getting-started/configuration.md)操作即可。已保存 Provider
-会通过受控缓存刷新供应商支持的模型建议；目录不支持或不可用时继续使用内置预置。
+加载 Trace 前，打开首页左侧 **Settings → 模型提供商**，也可以从顶栏 **AI Assistant → AI 对话 → 模型提供商** 进入。选择一种接入方式即可。
+
+- 使用 **ChatGPT 订阅**时，点击 **使用 ChatGPT 登录**，在 OpenAI 页面允许使用套餐额度。返回 SmartPerfetto，选择模型并点击 **启用此模型**。无需编辑 `backend/.env` 或安装 Codex CLI。
+- 使用 **API Key 或其他凭据**时，点击 **添加提供商**，保存、测试并激活。源码版也可在 `backend/.env` 中配置。Docker、多人部署和 CLI 请使用独立凭据。
+
+两种方式都由 Pi Agent Core 执行分析。Claude Code 的本机登录态不能替代模型凭据。详见[配置指南](docs/getting-started/configuration.md)。
 
 Pi 用户可在 model JSON 中配置推理设置；provider 默认、显式关闭和强度映射见 [Pi 配置说明](docs/getting-started/configuration.md#llm-配置)。
 

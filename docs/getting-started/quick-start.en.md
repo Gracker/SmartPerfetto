@@ -9,7 +9,7 @@ This page selects the shortest startup path. For complete model and proxy config
 - **Windows desktop users**: prefer the `windows-x64` portable archive. Open the
   [Latest Release](https://github.com/Gracker/SmartPerfetto/releases/latest), download and
   verify SHA256, use Extract All, and run `SmartPerfetto.exe`. Open **Settings → Providers**
-  to save, test, and activate a provider, then load a trace. Follow the complete [Windows guide](windows.en.md).
+  to use a ChatGPT subscription or configure an API key, then load a trace. Follow the complete [Windows guide](windows.en.md).
 - **macOS or Linux desktop users**: download the matching `macos-arm64` or
   `linux-x64` portable archive; it bundles Node.js, the backend, the pre-built
   UI, and trace processor. Platform requirements are in
@@ -33,9 +33,15 @@ Initialize the submodule only when you need to modify the AI Assistant frontend 
 
 ## 3. Prepare Model Configuration
 
-Analysis always runs on Pi Agent Core, so for first setup pick one model source: UI Provider Manager, one Claude-compatible env block, one OpenAI-compatible env block, or an explicit Pi model configuration.
+**Already subscribe to ChatGPT Plus or Pro?** Eligible accounts can use OpenAI models with their subscription allowance, without an API key. On local source or supported portable builds, skip the env setup below and start SmartPerfetto.
 
-On a local source or portable installation, eligible users can choose **Continue with ChatGPT** in Providers, approve plan usage and select a model. Other hosted models require explicit provider credentials in Provider Manager or env. Claude Code login and a Base URL alone are not a configuration (a local OpenAI-compatible endpoint can omit the key).
+1. Open **Settings → Providers → Continue with ChatGPT**.
+2. Approve ChatGPT plan usage on OpenAI’s page.
+3. Return to SmartPerfetto, choose a model and select **Use this model**. Start a new conversation or open a trace.
+
+See [plan usage and sign-in troubleshooting](configuration.en.md#use-a-chatgpt-plan-locally). Docker, shared deployments and the CLI require separate credentials.
+
+All analysis runs on Pi Agent Core. For **other options**, add a provider in the UI or configure Anthropic, the OpenAI API, a compatible endpoint, Bedrock, Vertex or a custom Pi model through environment variables. Claude Code sign-in alone does not supply credentials. Local OpenAI-compatible endpoints can omit the key.
 
 If you choose env configuration, create the env file:
 
@@ -90,7 +96,7 @@ The backend starts automatically and the frontend uses the checked-in pre-built 
 ## 6. Docker Or Source Users: First Analysis
 
 1. Open `http://localhost:10000`.
-2. If you have not configured a model, open **Settings → Providers** in the home page sidebar. Add, save, test, and activate a provider before loading a trace.
+2. If you have not configured a model, open **Settings → Providers** in the home page sidebar. Local source users can follow section 3 to use their ChatGPT plan or add, test and activate an API provider. Docker users need API or cloud credentials.
 3. Load a Perfetto trace and open the timeline's AI Assistant.
 4. Ask a question, for example `Analyze scrolling jank`.
 

@@ -16,6 +16,10 @@ SmartPerfetto adds an AI analysis layer to Perfetto traces. Load a trace, ask a
 natural-language question, and get an evidence-backed answer with SQL results,
 Skill outputs, root-cause reasoning, and optimization suggestions.
 
+**Use OpenAI models with your ChatGPT subscription.** Eligible ChatGPT Plus and Pro users can
+[authorize plan usage](docs/getting-started/configuration.en.md#use-a-chatgpt-plan-locally) for trace analysis in the local Web UI.
+This works with source builds and supported portable versions, without an OpenAI API key.
+
 **Bring your own device or team knowledge.** Add documents describing private
 trace tags, trace passages and version differences from the AI Assistant context
 control → "Manage…" → "Document knowledge bases", index them, then select them
@@ -140,15 +144,12 @@ The complete prerequisites and distribution choices are in the
 
 ### 2. Configure One AI Provider
 
-After the Web UI starts, open **Settings → Providers** in the home page sidebar,
-then add, save, test, and activate a provider before loading a trace. You can also
-open **AI Assistant** in the top bar and choose **Providers** in AI Conversation.
-Local source runs can configure explicit provider credentials in
-`backend/.env`. Claude Code login is not a model configuration. Analysis runs on
-Pi Agent Core, so for the first launch choose one provider path and follow the
-[Configuration Guide](docs/getting-started/configuration.en.md). Saved providers also
-refresh their model suggestions from supported provider catalogs with a bounded
-cache; unsupported or unavailable catalogs keep the curated preset list.
+Before loading a trace, open **Settings → Providers** in the home page sidebar or choose **Providers** in **AI Assistant → AI Conversation**. Pick one option.
+
+- To use your **ChatGPT subscription**, select **Continue with ChatGPT** and approve plan usage on OpenAI’s page. Return to SmartPerfetto, choose an available model and select **Use this model**. You can skip `backend/.env` and the Codex CLI.
+- To use an **API key or other credentials**, select **Add Provider**, save, test and activate the profile. Source installations can also use `backend/.env`. Use separate credentials for Docker, shared deployments and the CLI.
+
+Both options run on Pi Agent Core. Signing in to Claude Code alone does not configure a model. See the [Configuration Guide](docs/getting-started/configuration.en.md).
 
 Pi users can configure reasoning in model JSON; see the [Pi configuration](docs/getting-started/configuration.en.md#llm-configuration) for provider defaults, explicit off and supported effort mappings.
 

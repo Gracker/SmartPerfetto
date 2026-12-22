@@ -2,7 +2,7 @@
 
 [English](configuration.en.md) | [中文](configuration.md)
 
-分析运行在 Pi Agent Core 上；在所有运行方式下都需要通过当前运行实例所连接的 Provider Manager 或 env 显式配置凭据。已有 Claude Code 登录态或仅填写 Base URL 都不代表模型已配置。
+**OpenAI 支持两种接入方式。** 本机 Web UI 可直接使用 [ChatGPT 订阅额度](#在本机使用-chatgpt-套餐)，无需 API Key。按 API 单独计费时，配置 OpenAI API Key。两种方式都由 Pi Agent Core 执行分析。已有 Claude Code 登录态或仅填写 Base URL 都不代表模型已配置。
 
 Windows 免安装包用户先按 [Windows 配置与运行指南](windows.md) 完成下载、解压和启动，
 再使用本页的 Provider 字段。不要为普通 Windows 使用流程照抄 Unix 源码命令。
@@ -15,12 +15,31 @@ Pi Agent Core 是唯一的分析 runtime。你配置的是**模型 endpoint**：
 
 | 你现在有什么 | 推荐选择 | 需要配置 |
 |---|---|---|
-| 不想碰 env、正在用 Docker 或免安装包 | UI Provider Manager | 在 `Providers` 页填写 provider key，测试后激活 |
-| 本机有符合条件的 ChatGPT 账号 | 使用 ChatGPT 登录 | 授权使用套餐额度，选择模型 |
+| 本机有符合条件的 ChatGPT 订阅 | [使用 ChatGPT 登录](#在本机使用-chatgpt-套餐) | 授权使用套餐额度并选择模型，无需 API Key |
+| 已有模型厂商密钥，想在界面中配置 | UI Provider Manager | 在 **模型提供商** 中添加密钥，测试后激活 |
 | Anthropic API key 或 Claude/Anthropic-compatible provider | Anthropic-compatible endpoint | `ANTHROPIC_*` + `CLAUDE_*` |
 | OpenAI API key、Ollama 或 OpenAI-compatible provider | OpenAI-compatible endpoint | `OPENAI_*`（`OPENAI_AGENTS_PROTOCOL` 选择 `responses` 或 `chat_completions`） |
 | AWS Bedrock 或 Google Vertex | 云厂商 endpoint | Provider Manager 的 Bedrock/Vertex profile，或 `CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` env |
 | 完整的 Pi model 配置 | 显式 Pi 模型 | custom Provider Manager profile 的 `piAgentCoreModelJson`，或 `SMARTPERFETTO_PI_AGENT_CORE_MODEL_JSON` |
+
+### 在本机使用 ChatGPT 套餐
+
+符合条件的 ChatGPT Plus、Pro 用户可以用订阅额度调用 OpenAI 模型。请使用本机源码版或包含 **使用 ChatGPT 登录** 的免安装版。Pi 直接调用 OpenAI Responses API，无需安装 Codex CLI、导入本机工具配置或填写 `OPENAI_*` 变量。
+
+1. 打开 **Settings → 模型提供商 → 使用 ChatGPT 登录**。已加载 Trace 时，可从时间线的 **AI Assistant 设置 → Providers** 进入。
+2. 在 OpenAI 页面登录，并**允许 SmartPerfetto 使用 ChatGPT 套餐额度**。只登录账号还不能使用额度。如果浏览器拦截了弹窗，点击 **打开授权页**。
+3. 五分钟内返回 SmartPerfetto，从账号可用的模型列表中选择一个，点击 **启用此模型**。这一步会直接激活配置。
+4. 确认页面显示 **正在使用 ChatGPT 套餐** 和模型名称。新建对话或加载 Trace 即可提问。已有会话保留原提供商绑定。
+
+**分析和连接测试都会消耗套餐额度**，并将所需内容发送给 OpenAI。点击 [管理用量](https://chatgpt.com/settings/usage) 可查看限额及是否允许使用额外付费额度。套餐请求受限时，SmartPerfetto 不会自动切换到付费 API Key。详见 [OpenAI 套餐用量说明](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)。
+
+**找不到登录按钮时**，先确认版本已包含此功能。请使用启动器给出的本机地址（`127.0.0.1` 或 `localhost`）和默认工作区。Docker、多人部署、CLI 和无人值守任务不能使用这份授权。
+
+后端在本机加密保存令牌，按需续期。只有授权时使用的浏览器可以使用这份额度。
+
+- **重新登录**时请使用原账号。更换浏览器或清除网站数据后需要重新登录。安全存储不可用时，请检查系统钥匙串。
+- **退出登录**会清除本机令牌并尝试远端撤销。如未确认撤销，请在 ChatGPT 设置中断开连接。
+- **更换账号**时，先退出登录，切换到其他提供商或 **系统默认**，再点 **移除账号** 并重新登录。
 
 ### 从旧 runtime 迁移
 
@@ -67,7 +86,7 @@ Self-Evolution 工作流。`Connection` 页里的高级 backend auth token 是�
 模型 provider 凭证可以来自下面的后端/Docker env 文件，也可以
 通过前端 `Providers` 页写入后端 Provider Manager。
 
-初学者优先走 UI，最不容易混淆：
+如需**通过 API Key 添加提供商**，请按以下步骤操作。使用 [ChatGPT 订阅](#在本机使用-chatgpt-套餐)可跳过这一节。
 
 1. 启动 SmartPerfetto；免安装包使用启动器打印的实际 `Open:` 地址，Docker 默认打开 `http://localhost:10000`。
 2. 无需导入 Trace。在首页左侧打开 **Settings → 模型提供商**，或从顶栏 **AI Assistant** 进入 **AI 对话**，然后点 **模型提供商 → 添加提供商**。Trace 已打开时，仍可从时间线 **AI Assistant 设置 → Providers** 管理配置。
@@ -308,7 +327,7 @@ OPENAI_LIGHT_MODEL=mimo-v2.5
 Provider 官方文档可能写 `ANTHROPIC_MODEL` / `ANTHROPIC_DEFAULT_HAIKU_MODEL`，但 SmartPerfetto 后端使用 `CLAUDE_MODEL` / `CLAUDE_LIGHT_MODEL`。模型必须稳定支持流式输出和 tool/function calling。
 如果百度千帆的自定义应用要求额外 `appid` header，请使用千帆默认 appid，或在前面加一层自定义网关；SmartPerfetto env 文件目前不会注入任意 provider header。
 
-OpenAI 官方 API 不需要伪装成 Anthropic 代理，直接使用 OpenAI Responses 接口：
+**按 OpenAI API 单独计费**时，使用以下配置。使用 [ChatGPT 订阅额度](#在本机使用-chatgpt-套餐)请跳过此段。
 
 ```bash
 OPENAI_API_KEY=sk-your-openai-key
@@ -388,14 +407,6 @@ Pi。OpenCode 配置中的 OpenAI-compatible 字段（或 model JSON 中的 `bas
 `apiKey`）会换算为 Pi 的 Chat Completions 模型；Qoder 使用自己的服务，无法换算，需要改为
 Anthropic- 或 OpenAI-compatible endpoint。
 
-### 在本机使用 ChatGPT 套餐
-
-单人使用源码版或免安装版时，打开 **Settings → 模型提供商 → 使用 ChatGPT 登录**。在 OpenAI 页面允许使用套餐额度，五分钟内回到 SmartPerfetto，从账号可用的模型中选择一个并点击 **启用此模型**。新建对话或打开 Trace 即可提问。**测试连接**也会消耗套餐额度。Pi 直接调用官方 Responses API，无需安装 Codex 或填写 OpenAI API Key。
-
-仅授权时使用的浏览器可以消费额度。请使用本机回环地址和默认工作区。Docker、多人部署、CLI 和无人值守任务不能使用这份授权。后端在本机加密保存令牌，按需续期。浏览器单独保存本机绑定信息。更换浏览器或清除网站数据后，请使用同一账号重新登录。安全存储不可用时，请检查系统钥匙串。
-
-点击 **管理用量** 可查看[额度和额外付费设置](https://chatgpt.com/settings/usage)。达到限额或登录失效时，套餐请求会停止。**退出登录** 会清除本机令牌并尝试远端撤销。如未确认撤销，请在 ChatGPT 设置中断开连接。切换到其他提供商或系统默认后可移除账号记录。更换账号前请先移除原记录。已有会话保留原提供商绑定。
-
 ### 从本机 AI 工具导入 Provider
 
 已经用第三方 Key 配置过 Claude Code 或 Codex（包括通过 CC Switch）的，可以在 Provider 管理页点“从本机 AI 工具导入”。这个按钮只在 source / portable 本机模式显示。
@@ -405,7 +416,7 @@ Anthropic- 或 OpenAI-compatible endpoint。
 | 何时读取 | 只在你看过说明并点击“扫描”之后，启动时不会自动扫描 |
 | 读取内容 | `~/.claude/settings.json` 的 `env` 和 `model`；`~/.codex/config.toml` 的模型与 `model_providers`。分别遵循后端进程的 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` |
 | 不读取 | CC Switch 数据库、Keychain、`.credentials.json`、`auth.json`、环境变量；不运行 `apiKeyHelper` |
-| 无法导入 | 官方订阅登录、`env_key` 或 `apiKeyHelper` 提供的密钥、CC Switch 路由模式（配置里只有 `PROXY_MANAGED` 占位符），这些情况请手动添加 |
+| 无法导入 | ChatGPT 订阅请直接点 [使用 ChatGPT 登录](#在本机使用-chatgpt-套餐)。扫描不会导入订阅登录态、`env_key` 或 `apiKeyHelper` 提供的密钥，也不会导入 CC Switch 的 `PROXY_MANAGED` 占位符 |
 | 密钥去向 | 不会发到页面。系统原生确认框显示端点和模型，确认后明文保存到本机 `providers.json`，文件权限 `0600`（Windows 由用户目录权限保护） |
 | 导入之后 | 自动测试连接，由你决定是否启用；这是一次性复制，之后修改原工具配置不会同步 |
 
@@ -449,7 +460,7 @@ curl -H "Authorization: Bearer <backend-token>" http://localhost:3000/api/runtim
 | `openai_responses` | 使用 OpenAI Responses API |
 | `openai_chat_completions_compatible` | 使用 Chat Completions-compatible endpoint |
 | `pi-agent-core` | 使用 Pi Agent Core（由 provider、env 或显式 model JSON 得到模型）和共享 SmartPerfetto 分析管线 |
-| `unconfigured` | 没有显式 provider 凭证；分析前需配置 API key/token 或支持的云平台认证 |
+| `unconfigured` | 尚未配置凭据。可在本机授权使用符合条件的 ChatGPT 订阅，或配置 API Key、token 或云平台认证 |
 
 ### 临时禁用模型分析
 

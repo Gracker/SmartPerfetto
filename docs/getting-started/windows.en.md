@@ -89,6 +89,10 @@ After launch, open **Settings → Providers** in the home page sidebar. You can 
 choose **AI Assistant** in the top bar and click **Providers** in AI Conversation.
 Complete provider setup before loading a trace.
 
+To **use OpenAI with a ChatGPT subscription**, select **Continue with ChatGPT** and approve plan usage on OpenAI’s page. Choose a model in SmartPerfetto and click **Use this model**. You can skip the API key steps below. See [ChatGPT eligibility and usage](configuration.en.md#use-a-chatgpt-plan-locally).
+
+**API key setup**
+
 1. Choose the Provider that matches your account. Treat the provider console as authoritative
    for protocol, Base URL, and model IDs.
 2. Enter the **Provider API Key**. The backend auth token on the Connection page is not a
@@ -228,7 +232,8 @@ different versions.
 
 ### The Provider Was Saved But Analysis Does Not Run
 
-Confirm that the Provider test passed and that the profile is active. Check runtime, Base URL,
+For a ChatGPT subscription, look for **Using ChatGPT plan** and check limits under **Manage usage**.
+For API keys, confirm that the Provider test passed and that the profile is active. Check runtime, Base URL,
 model IDs, protocol, and proxy. The Connection backend token cannot replace a Provider API
 key. Corporate proxies or TLS interception may require an administrator-provided trusted CA;
 do not disable TLS verification.
