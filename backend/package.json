@@ -190,7 +190,7 @@
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@openai/agents": "^0.13.0",
     "@types/better-sqlite3": "^7.6.13",
-    "better-sqlite3": "12.11.1",
+    "better-sqlite3": "13.2.0",
     "commander": "^15.0.0",
     "cors": "^2.8.5",
     "dotenv": "^17.4.2",
