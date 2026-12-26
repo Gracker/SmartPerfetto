@@ -4,134 +4,52 @@
 
 export const REPORT_MERMAID_ASSET_ROUTE = '/api/reports/assets/mermaid.min.js';
 export const REPORT_CAUSAL_MAP_MARKER = 'smartperfetto-report-mermaid-v2';
-export const REPORT_CAUSAL_MAP_STYLE_MARKER = 'smartperfetto-report-mermaid-style-v2';
+export const REPORT_CAUSAL_MAP_STYLE_MARKER = 'smartperfetto-report-mermaid-style-v3';
 
 export const REPORT_CAUSAL_MAP_CSS = String.raw`
 /* ${REPORT_CAUSAL_MAP_STYLE_MARKER} */
 .mermaid-wrapper {
-  margin: 12px 0 22px;
+  margin: 10px 0;
   overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 8px;
 }
 pre.mermaid {
-  background:
-    radial-gradient(circle at top right, rgba(96, 165, 250, 0.16), transparent 32%),
-    linear-gradient(180deg, #f8fbff 0%, #f3f7fb 100%);
+  background: #f6f8fc;
   border: 1px solid #dbe7f3;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 8px 20px rgba(15, 23, 42, 0.06);
-  padding: 20px;
-  border-radius: 16px;
+  padding: 12px;
+  border-radius: 8px;
   text-align: center;
   margin: 0;
   min-width: fit-content;
 }
 .causal-map {
-  --causal-line: #2563eb;
+  --causal-line: #31569a;
   --causal-line-soft: #bfdbfe;
-  background:
-    radial-gradient(circle at top right, rgba(37, 99, 235, 0.12), transparent 28%),
-    linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
-  border: 1px solid #dbe7f3;
-  border-radius: 24px;
-  padding: 22px;
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.08);
+  background: #f6f8fc;
+  border: 1px solid #dfe6ef;
+  border-radius: 8px;
+  padding: 12px;
 }
-.causal-map-hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  margin-bottom: 18px;
+.causal-map-hero, .causal-group-header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+  margin-bottom: 10px;
 }
-.causal-map-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #dbeafe 0%, #eef2ff 100%);
-  border: 1px solid #bfdbfe;
-  color: #1d4ed8;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+.causal-map-badge, .causal-group-title {
+  font-size: 14px; font-weight: 650; color: #192c48;
 }
-.causal-map-badge::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: currentColor;
-  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.14);
-}
-.causal-map-note {
-  font-size: 12px;
-  color: #475569;
-  line-height: 1.6;
+.causal-map-note, .causal-group-meta, .causal-group-kicker {
+  font-size: 12px; color: #53647c;
 }
 .causal-map-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 12px;
   align-items: start;
 }
 .causal-group {
-  position: relative;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid #dbe3ef;
-  border-radius: 18px;
-  padding: 18px 16px 16px;
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
-  overflow: hidden;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.causal-group::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: linear-gradient(180deg, #60a5fa 0%, #a78bfa 100%);
-  opacity: 0.7;
-}
-.causal-group[data-role="impact"] {
-  background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
-}
-.causal-group-header {
-  margin-bottom: 14px;
-  padding-left: 4px;
-}
-.causal-group-kicker {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #64748b;
-  margin-bottom: 6px;
-}
-.causal-group-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 800;
-  color: #0f172a;
-}
-.causal-group-title::before {
-  content: '';
-  width: 10px;
-  height: 10px;
-  border-radius: 999px;
-  background: #2563eb;
-  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.14);
-}
-.causal-group-meta {
-  margin-top: 6px;
-  font-size: 12px;
-  color: #64748b;
-}
+.causal-group[data-role="impact"] .causal-group-title { color: #31569a; }
 .causal-flow-row {
   position: relative;
   display: flex;
@@ -146,7 +64,7 @@ pre.mermaid {
 .causal-flow-row::before {
   content: '';
   position: absolute;
-  left: 17px;
+  left: 20px;
   top: 18px;
   bottom: 18px;
   width: 2px;
@@ -182,11 +100,10 @@ pre.mermaid {
   width: 100%;
   min-width: 0;
   max-width: none;
-  padding: 12px 14px;
-  border-radius: 16px;
+  padding: 8px 10px;
+  border-radius: 6px;
   background: var(--node-bg, #ffffff);
-  border: 1.5px solid var(--node-accent, #cbd5e1);
-  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--node-accent, #cbd5e1);
 }
 .causal-node-title {
   font-size: 14px;
@@ -206,8 +123,8 @@ pre.mermaid {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 34px;
-  padding: 4px 0 6px 24px;
+  min-height: 24px;
+  padding: 2px 0 4px 24px;
   color: var(--causal-line);
   font-size: 12px;
   font-weight: 700;
@@ -215,10 +132,10 @@ pre.mermaid {
 .causal-arrow-line {
   position: relative;
   width: 2px;
-  height: 20px;
+  height: 14px;
   border-radius: 999px;
   background: currentColor;
-  margin-left: -13px;
+  margin-left: -14px;
 }
 .causal-arrow-line::after {
   content: '';
@@ -265,11 +182,10 @@ pre.mermaid {
   gap: 12px;
 }
 .causal-link-row {
-  padding: 14px;
-  border-radius: 16px;
+  padding: 10px;
+  border-radius: 6px;
   border: 1px solid #dbe7f3;
   background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
 }
 .causal-link-path {
   display: flex;
@@ -316,8 +232,8 @@ pre.mermaid {
   border-bottom: 4px solid transparent;
 }
 .causal-map-source {
-  margin-top: 16px;
-  padding-top: 14px;
+  margin-top: 10px;
+  padding-top: 8px;
   border-top: 1px dashed #dbe3ef;
 }
 .causal-map-source summary {
@@ -325,10 +241,7 @@ pre.mermaid {
   font-size: 12px;
   color: #475569;
   font-weight: 700;
-  list-style: none;
-}
-.causal-map-source summary::-webkit-details-marker {
-  display: none;
+  list-style: revert;
 }
 .causal-map-source pre {
   margin-top: 10px;
@@ -398,9 +311,7 @@ pre.mermaid .cluster span {
   pre.mermaid {
     padding: 16px;
   }
-  .causal-map {
-    padding: 18px;
-  }
+  .causal-map { padding: 10px; }
   .causal-map-grid {
     grid-template-columns: 1fr;
   }
@@ -737,7 +648,10 @@ export const REPORT_CAUSAL_MAP_SCRIPT = String.raw`
 
       var kicker = document.createElement('div');
       kicker.className = 'causal-group-kicker';
-      kicker.textContent = getGroupRole(groupName) === 'impact' ? 'Impact Lane' : 'Flow Lane';
+      var english = /^en/i.test(document.documentElement && document.documentElement.lang);
+      kicker.textContent = getGroupRole(groupName) === 'impact'
+        ? (english ? 'Impact Lane' : '影响链路')
+        : (english ? 'Flow Lane' : '主链路');
       header.appendChild(kicker);
 
       var title = document.createElement('div');

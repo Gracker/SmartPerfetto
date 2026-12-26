@@ -146,11 +146,15 @@ export function renderBatchTraceHtmlReport(
   </style>
 </head>
 <body class="batch-report">
-  <h1>${localize(language, 'SmartPerfetto 批量轨迹分析', 'SmartPerfetto Batch Trace Run')}</h1>
-  <p><strong>${localize(language, '运行', 'Run')}${colon}</strong> <code>${escapeHtml(run.id)}</code></p>
-  <p><strong>${localize(language, '技能', 'Skill')}${colon}</strong> <code>${escapeHtml(run.input.skillId)}</code></p>
-  <p><strong>${localize(language, '状态', 'Status')}${colon}</strong> <span data-status="${escapeHtml(run.status)}">${escapeHtml(batchTraceStatusLabel(run.status, language))}</span></p>
-  <p><strong>${localize(language, '轨迹数量', 'Trace count')}${colon}</strong> ${run.input.traceInputs.length}</p>
+  <header class="header">
+    <h1>${localize(language, 'SmartPerfetto 批量轨迹分析', 'SmartPerfetto Batch Trace Run')}</h1>
+    <div class="meta">
+    <span><strong>${localize(language, '运行', 'Run')}${colon}</strong> <code>${escapeHtml(run.id)}</code></span>
+    <span><strong>${localize(language, '技能', 'Skill')}${colon}</strong> <code>${escapeHtml(run.input.skillId)}</code></span>
+    <span><strong>${localize(language, '状态', 'Status')}${colon}</strong> <span data-status="${escapeHtml(run.status)}">${escapeHtml(batchTraceStatusLabel(run.status, language))}</span></span>
+    <span><strong>${localize(language, '轨迹数量', 'Trace count')}${colon}</strong> ${run.input.traceInputs.length}</span>
+    </div>
+  </header>
   <h2>${localize(language, '逐轨迹结果', 'Per Trace Results')}</h2>
   <div class="table-container"><table>
     <thead>

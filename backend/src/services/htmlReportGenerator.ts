@@ -418,33 +418,6 @@ export class HTMLReportGenerator {
       border: 1px solid rgba(0,0,0,0.05);
     }
 
-    .header {
-      background: var(--bg-card);
-      padding: 20px 24px;
-      border-bottom: 1px solid var(--border-color);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 0; /* Header is part of the first card usually, or standalone */
-    }
-
-    .header h1 {
-      font-size: 20px;
-      font-weight: 700;
-      color: var(--text-main);
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .header .meta {
-      font-size: 13px;
-      color: var(--text-secondary);
-      display: flex;
-      gap: 20px;
-      align-items: center;
-    }
-
     .badge {
       display: inline-block;
       padding: 4px 10px;
@@ -469,59 +442,6 @@ export class HTMLReportGenerator {
       justify-content: space-between;
       align-items: center;
       margin-bottom: 16px;
-    }
-
-    .section-title {
-      font-size: 15px;
-      font-weight: 700;
-      color: #111827;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      border-left: 4px solid var(--primary-color);
-      padding-left: 12px;
-      margin-bottom: 12px; /* Reduced from default/inline usually */
-    }
-
-    /* Metric Cards */
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); /* Squeezed min-width */
-      gap: 12px; /* Reduced gap */
-    }
-
-    .metric-card {
-      background: #fafafa;
-      padding: 12px; /* Reduced from 16px */
-      border-radius: 8px;
-      border: 1px solid var(--border-color);
-      display: flex;
-      flex-direction: column;
-      transition: transform 0.1s ease-in-out;
-    }
-    
-    .metric-card:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
-        border-color: #d1d5db;
-        background: #fff;
-    }
-
-    .metric-card .label {
-      font-size: 11px; /* Reduced from 12px */
-      color: var(--text-secondary);
-      margin-bottom: 2px; /* Reduced from 6px */
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-
-    .metric-card .value {
-      font-size: 20px; /* Reduced from 24px */
-      font-weight: 700;
-      color: var(--text-main);
-      letter-spacing: -0.025em;
-      line-height: 1.2;
     }
 
     /* Chat/Answer Box */
@@ -807,11 +727,11 @@ export class HTMLReportGenerator {
     <!-- Header -->
     <div class="report-card">
         <div class="header">
-        <h1>📊 SmartPerfetto 性能分析报告</h1>
+        <h1>SmartPerfetto 性能分析报告</h1>
         <div class="meta">
-            <span>📅 生成时间: ${new Date(data.timestamp).toLocaleString('zh-CN')}</span>
-            <span>🆔 会话ID: ${this.escapeHtml(data.sessionId)}</span>
-            <span>📁 Trace ID: ${this.escapeHtml(data.traceId)}</span>
+            <span>生成时间: ${new Date(data.timestamp).toLocaleString('zh-CN')}</span>
+            <span>会话ID: ${this.escapeHtml(data.sessionId)}</span>
+            <span>Trace ID: ${this.escapeHtml(data.traceId)}</span>
         </div>
         </div>
         
@@ -2582,40 +2502,6 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
   <title>SmartPerfetto Agent 分析报告 - ${new Date(timestamp).toLocaleString('zh-CN')}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      line-height: 1.5; color: #333; background: #f5f7fa; padding: 15px;
-    }
-    .container {
-      max-width: 1200px; margin: 0 auto; background: white;
-      border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); overflow: hidden;
-    }
-    .header {
-      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-      color: white; padding: 20px;
-    }
-    .header h1 { font-size: 28px; margin-bottom: 10px; }
-    .header .meta { opacity: 0.9; font-size: 14px; }
-    .header .meta span { margin-right: 20px; }
-    .badge {
-      display: inline-block; padding: 4px 12px; border-radius: 12px;
-      font-size: 12px; font-weight: 600;
-    }
-    .badge-agent { background: rgba(255,255,255,0.2); }
-    .section { padding: 20px; border-bottom: 1px solid #eaeaea; }
-    .section:last-child { border-bottom: none; }
-    .section-title {
-      font-size: 20px; font-weight: 600; margin-bottom: 20px; color: #2c3e50;
-      display: flex; align-items: center;
-    }
-    .section-title::before {
-      content: ''; width: 4px; height: 20px; background: #10b981;
-      margin-right: 12px; border-radius: 2px;
-    }
-    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px; }
-    .metric-card { background: #f8f9fa; padding: 15px; border-radius: 8px; text-align: center; }
-    .metric-card .value { font-size: 28px; font-weight: 700; color: #10b981; }
-    .metric-card .label { font-size: 14px; color: #666; margin-top: 5px; }
     .intent-box {
       background: #f0fdf4; padding: 15px; border-radius: 8px; border-left: 4px solid #10b981;
     }
@@ -2684,12 +2570,12 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
 <body>
   <div class="container">
     <div class="header">
-      <h1>🤖 SmartPerfetto Agent 分析报告</h1>
+      <h1>SmartPerfetto Agent 分析报告</h1>
       <div class="meta">
         <span class="badge badge-agent">Agent Mode</span>
-        <span>📅 ${new Date(timestamp).toLocaleString('zh-CN')}</span>
-        <span>📁 Trace ID: ${this.escapeHtml(traceId)}</span>
-        <span>⏱️ ${(executionTimeMs / 1000).toFixed(2)}s</span>
+        <span>${new Date(timestamp).toLocaleString('zh-CN')}</span>
+        <span>Trace ID: ${this.escapeHtml(traceId)}</span>
+        <span>${(executionTimeMs / 1000).toFixed(2)}s</span>
       </div>
     </div>
 
@@ -2874,40 +2760,6 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
   <title>SmartPerfetto Agent 分析报告 - ${new Date(timestamp).toLocaleString('zh-CN')}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      line-height: 1.5; color: #333; background: #f5f7fa; padding: 15px;
-    }
-    .container {
-      max-width: 1200px; margin: 0 auto; background: white;
-      border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); overflow: hidden;
-    }
-    .header {
-      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-      color: white; padding: 20px;
-    }
-    .header h1 { font-size: 28px; margin-bottom: 10px; }
-    .header .meta { opacity: 0.9; font-size: 14px; }
-    .header .meta span { margin-right: 20px; }
-    .badge {
-      display: inline-block; padding: 4px 12px; border-radius: 12px;
-      font-size: 12px; font-weight: 600;
-    }
-    .badge-agent { background: rgba(255,255,255,0.2); }
-    .section { padding: 20px; border-bottom: 1px solid #eaeaea; }
-    .section:last-child { border-bottom: none; }
-    .section-title {
-      font-size: 20px; font-weight: 600; margin-bottom: 20px; color: #2c3e50;
-      display: flex; align-items: center;
-    }
-    .section-title::before {
-      content: ''; width: 4px; height: 20px; background: #10b981;
-      margin-right: 12px; border-radius: 2px;
-    }
-    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px; }
-    .metric-card { background: #f8f9fa; padding: 15px; border-radius: 8px; text-align: center; }
-    .metric-card .value { font-size: 28px; font-weight: 700; color: #10b981; }
-    .metric-card .label { font-size: 14px; color: #666; margin-top: 5px; }
     .intent-box {
       background: #f0fdf4; padding: 15px; border-radius: 8px; border-left: 4px solid #10b981;
     }
@@ -2941,10 +2793,10 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
 <body>
   <div class="container">
     <div class="header">
-      <h1>🤖 SmartPerfetto Agent 分析报告</h1>
+      <h1>SmartPerfetto Agent 分析报告</h1>
       <div class="meta">
-        <span>📁 Trace ID: ${this.escapeHtml(traceId)}</span>
-        <span>⏱️ ${new Date(timestamp).toLocaleString('zh-CN')}</span>
+        <span>Trace ID: ${this.escapeHtml(traceId)}</span>
+        <span>${new Date(timestamp).toLocaleString('zh-CN')}</span>
         <span class="badge badge-agent">Master Orchestrator</span>
       </div>
     </div>
@@ -3722,6 +3574,11 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
       dialogue || [],
       outputLanguage,
     );
+    const verificationSection = evidencePresentation
+      ? this.renderClaimVerificationSection(evidencePresentation.claimSupport, evidencePresentation.claimVerificationResult ?? undefined,
+          evidencePresentation.identityResolutions, outputLanguage, evidencePresentation.claims)
+      : `<div class="section" id="report-verification"><h2 class="section-title">${localize(outputLanguage, '核验详情不可用', 'Verification details unavailable')}</h2>
+          <div class="claim-source-note">${localize(outputLanguage, '结构化记录无法安全完整呈现；上方结论正文仍保留。', 'The structured records cannot be rendered safely and completely. The conclusion body above is retained.')}</div></div>`;
     const partialWarningHtml = result.partial
       ? `
     <div class="section partial-warning">
@@ -3745,84 +3602,6 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
   <title>${localize(outputLanguage, 'SmartPerfetto Agent-Driven 分析报告', 'SmartPerfetto Agent-Driven Analysis Report')} - ${new Date(timestamp).toLocaleString(locale)}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      line-height: 1.5; color: #333; background: #f5f7fa; padding: 15px;
-    }
-    .container {
-      max-width: 1200px; margin: 0 auto; background: white;
-      border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); overflow: hidden;
-    }
-	    .header {
-	      background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
-	      color: white; padding: 20px;
-	    }
-	    .header h1 { font-size: 28px; margin-bottom: 10px; }
-	    .header .meta { opacity: 0.9; font-size: 14px; }
-	    .header .meta span { margin-right: 20px; }
-	    .report-actions {
-	      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px;
-	    }
-	    .report-action-btn {
-	      border: 1px solid rgba(255,255,255,0.45); background: rgba(255,255,255,0.18);
-	      color: white; border-radius: 8px; padding: 8px 12px; cursor: pointer;
-	      font-size: 13px; font-weight: 600;
-	    }
-	    .report-action-btn:hover { background: rgba(255,255,255,0.28); }
-	    .report-save-status {
-	      align-self: center; min-height: 18px; font-size: 12px; opacity: 0.9;
-	    }
-	    .private-context-notice {
-	      display: inline-block; margin-top: 12px; padding: 6px 12px; border-radius: 8px;
-	      background: rgba(255,255,255,0.2); font-size: 13px; font-weight: 600;
-	    }
-	    .badge {
-	      display: inline-block; padding: 4px 12px; border-radius: 12px;
-	      font-size: 12px; font-weight: 600;
-	    }
-    .badge-agent { background: rgba(255,255,255,0.2); }
-    .section { padding: 20px; border-bottom: 1px solid #eaeaea; }
-    .section:last-child { border-bottom: none; }
-    .section-title {
-      font-size: 20px; font-weight: 600; margin-bottom: 20px; color: #2c3e50;
-      display: flex; align-items: center;
-    }
-    .section-title::before {
-      content: ''; width: 4px; height: 20px; background: #8b5cf6;
-      margin-right: 12px; border-radius: 2px;
-    }
-    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px; }
-    .metric-card {
-      background: #f8f9fa;
-      padding: 15px;
-      border-radius: 8px;
-      text-align: center;
-    }
-    .metric-card .value,
-    .metric-card .metric-value {
-      font-size: 28px;
-      font-weight: 700;
-      color: #8b5cf6;
-      line-height: 1.2;
-      word-break: break-word;
-    }
-    .metric-card .metric-value {
-      font-size: 20px;
-      color: #111827;
-    }
-    .metric-card .label,
-    .metric-card .metric-label {
-      font-size: 14px;
-      color: #666;
-      line-height: 1.35;
-    }
-    .metric-card .label { margin-top: 5px; }
-    .metric-card .metric-label {
-      margin-top: 0;
-      margin-bottom: 4px;
-      color: #4b5563;
-      font-weight: 600;
-    }
     .hypothesis-card {
       background: #faf5ff; padding: 15px; border-radius: 8px; margin-bottom: 12px;
       border-left: 4px solid #8b5cf6;
@@ -3859,7 +3638,7 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
       padding: 12px 16px; background: #f9fafb; border-bottom: 1px solid #e5e7eb;
     }
     .envelope-title { font-weight: 600; font-size: 14px; color: #374151; }
-    .envelope-meta { font-size: 11px; color: #9ca3af; }
+    .envelope-meta { font-size: 12px; color: #52647b; }
     .envelope-body { padding: 0; }
     .envelope-technical-details {
       margin-top: 8px; font-size: 11px; color: #6b7280;
@@ -4012,7 +3791,7 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
     .patch-status.sketch { background: #fef3c7; color: #92400e; }
     .patch-status.unverified { background: #fee2e2; color: #991b1b; }
     .timeline-list {
-      display: flex; flex-direction: column; gap: 10px;
+      display: flex; flex-direction: column; gap: 4px;
       max-height: 420px; overflow-y: auto; padding-right: 4px;
     }
     .timeline-toolbar {
@@ -4030,9 +3809,9 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
       background: #eef2ff; color: #4338ca; border-color: #c7d2fe; font-weight: 600;
     }
     .timeline-item {
-      display: grid; grid-template-columns: 64px 180px 1fr;
-      gap: 12px; align-items: center; padding: 10px 12px;
-      border-radius: 8px; border: 1px solid #e5e7eb; background: #f8fafc;
+      display: grid; grid-template-columns: 40px 160px minmax(0, 1fr);
+      gap: 10px; align-items: center; padding: 8px 10px;
+      border-bottom: 1px solid #e5e7eb;
     }
     .timeline-item.timeline-hidden { display: none; }
     .timeline-step {
@@ -4138,37 +3917,35 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
     .receipt-pill.passed { background: #dcfce7; color: #166534; }
     .receipt-pill.partial { background: #fef3c7; color: #92400e; }
     .receipt-pill.not_applicable { background: #e5e7eb; color: #374151; }
-    @media (max-width: 640px) {
-      body { padding: 8px; }
-      .header { padding: 16px; }
-      .header h1 { font-size: 22px; }
-      .header .meta span { display: block; margin: 4px 0 0; }
-      .section { padding: 14px; }
-      .metrics, .metrics-grid { grid-template-columns: 1fr; }
-    }
-	    ${REPORT_LAYOUT_FIX_CSS}
+    ${REPORT_LAYOUT_FIX_CSS}
   </style>
 </head>
 <body>
   <div class="container">
-    <div class="header">
-      <h1>🤖 ${localize(outputLanguage, 'SmartPerfetto Agent-Driven 分析报告', 'SmartPerfetto Agent-Driven Analysis Report')}</h1>
-	      <div class="meta">
-	        <span>📁 Trace ID: ${this.escapeHtml(traceId)}</span>
-	        <span>⏱️ ${new Date(timestamp).toLocaleString(locale)}</span>
-	        <span class="badge badge-agent">Agent-Driven Architecture</span>
-	      </div>
-	      ${data.privateContext ? `<div class="private-context-notice">🔒 ${localize(outputLanguage,
-	        '含私有源码/知识库；后端访问受限，请妥善保管导出文件',
-	        'Contains private source code or knowledge-base content; backend access is restricted. Protect exported files.')}</div>` : ''}
-	      <div class="report-actions">
-	        <button class="report-action-btn" type="button" onclick="saveSmartPerfettoReport()">💾 ${localize(outputLanguage, '保存网页文件', 'Save HTML Report')}</button>
-	        <span class="report-save-status" id="report-save-status"></span>
-	      </div>
-	    </div>
-	    ${partialWarningHtml}
-
-	    <div class="section">
+    <header class="header" id="report-overview">
+      <h1>${localize(outputLanguage, 'SmartPerfetto 性能分析报告', 'SmartPerfetto Performance Report')}</h1>
+      <div class="meta">
+        <span>Trace ID: ${this.escapeHtml(traceId)}</span>
+        <span>${new Date(timestamp).toLocaleString(locale)}</span>
+        <span class="badge badge-agent">Agent-Driven</span>
+      </div>
+      ${data.privateContext ? `<div class="private-context-notice">${localize(outputLanguage,
+        '含私有源码/知识库；后端访问受限，请妥善保管导出文件',
+        'Contains private source code or knowledge-base content; backend access is restricted. Protect exported files.')}</div>` : ''}
+      <div class="report-actions">
+        <button class="report-action-btn" type="button" onclick="saveSmartPerfettoReport()">${localize(outputLanguage, '保存 HTML 报告', 'Save HTML Report')}</button>
+        <span id="report-save-status" role="status"></span>
+      </div>
+    </header>
+    <nav class="report-nav" aria-label="${localize(outputLanguage, '报告目录', 'Report sections')}">
+      <a href="#report-overview">${localize(outputLanguage, '概览', 'Overview')}</a>
+      <a href="#report-conclusion">${localize(outputLanguage, '结论', 'Conclusion')}</a>
+      ${normalizedConversationTimeline.length ? `<a href="#conversation_timeline_section">${localize(outputLanguage, '过程', 'Timeline')}</a>` : ''}
+      ${dataEnvelopes.length ? `<a href="#report-data">${localize(outputLanguage, '数据', 'Data')}</a>` : ''}
+      ${verificationSection ? `<a href="#report-verification">${localize(outputLanguage, '核验', 'Checks')}</a>` : ''}
+    </nav>
+    ${partialWarningHtml}
+    <div class="section">
       <h2 class="section-title">${localize(outputLanguage, '执行概览', 'Execution Overview')}</h2>
       <div class="metrics">
         <div class="metric-card">
@@ -4199,6 +3976,32 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
           <div class="label">${localize(outputLanguage, '数据表', 'Data Tables')}</div>
         </div>
       </div>
+    </div>
+
+    <div class="section">
+      <h2 class="section-title">${localize(outputLanguage, '用户问题', 'User Question')}</h2>
+      ${(queryHistory && queryHistory.length > 1)
+        ? queryHistory.map(qh => `
+      <div class="report-question">
+        <div style="font-size: 12px; color: #6b7280; margin-bottom: 4px;">${localize(outputLanguage, `第 ${qh.turn} 轮`, `Turn ${qh.turn}`)}</div>
+        <div class="report-question-text">${this.escapeHtml(qh.query)}</div>
+      </div>`).join('')
+        : `
+      <div class="report-question">
+        <div class="report-question-text">${this.escapeHtml(query)}</div>
+      </div>`}
+    </div>
+
+    <div class="section" id="report-conclusion">
+      <h2 class="section-title">${localize(outputLanguage, '分析结论', 'Analysis Conclusion')}</h2>
+      ${(conclusionHistory && conclusionHistory.length > 1)
+        ? conclusionHistory.map((ch, index) => `
+      <div style="margin-bottom: 16px;">
+        <div style="font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 6px; padding: 4px 8px; background: #f3f4f6; border-radius: 4px; display: inline-block;">${localize(outputLanguage, `第 ${ch.turn} 轮 · 置信度 ${(ch.confidence * 100).toFixed(0)}%`, `Turn ${ch.turn} · Confidence ${(ch.confidence * 100).toFixed(0)}%`)}</div>
+        ${this.renderConclusionBody(ch.conclusion, outputLanguage,
+          index === conclusionHistory.length - 1 && ch.conclusion === result.conclusion ? result.conclusionEvidence : undefined)}
+      </div>`).join('')
+        : this.renderConclusionBody(result.conclusion, outputLanguage, result.conclusionEvidence)}
     </div>
 
     ${this.renderAnalysisReceiptSection(result.analysisReceipt, outputLanguage)}
@@ -4247,20 +4050,6 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
     </div>` : ''}
     ${this.renderUiActionProposalsSection(result.uiActionProposals, outputLanguage)}
 
-    <div class="section">
-      <h2 class="section-title">${localize(outputLanguage, '用户问题', 'User Question')}</h2>
-      ${(queryHistory && queryHistory.length > 1)
-        ? queryHistory.map(qh => `
-      <div class="hypothesis-card" style="margin-bottom: 8px;">
-        <div style="font-size: 12px; color: #6b7280; margin-bottom: 4px;">${localize(outputLanguage, `第 ${qh.turn} 轮`, `Turn ${qh.turn}`)}</div>
-        <div class="hypothesis-title" style="color: #166534;">${this.escapeHtml(qh.query)}</div>
-      </div>`).join('')
-        : `
-      <div class="hypothesis-card">
-        <div class="hypothesis-title" style="color: #166534;">${this.escapeHtml(query)}</div>
-      </div>`}
-    </div>
-
     ${this.renderHypothesesSection(hypotheses, outputLanguage)}
 
     ${this.renderAnalysisPlanSection(data.analysisPlan, outputLanguage)}
@@ -4290,30 +4079,13 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
 
     ${this.renderCaseRecommendationsSection(result.conclusionContract, outputLanguage)}
 
-    <div class="section">
-      <h2 class="section-title">${localize(outputLanguage, '分析结论', 'Analysis Conclusion')}</h2>
-      ${(conclusionHistory && conclusionHistory.length > 1)
-        ? conclusionHistory.map((ch, index) => `
-      <div style="margin-bottom: 16px;">
-        <div style="font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 6px; padding: 4px 8px; background: #f3f4f6; border-radius: 4px; display: inline-block;">${localize(outputLanguage, `第 ${ch.turn} 轮 · 置信度 ${(ch.confidence * 100).toFixed(0)}%`, `Turn ${ch.turn} · Confidence ${(ch.confidence * 100).toFixed(0)}%`)}</div>
-        ${this.renderConclusionBody(ch.conclusion, outputLanguage,
-          index === conclusionHistory.length - 1 && ch.conclusion === result.conclusion ? result.conclusionEvidence : undefined)}
-      </div>`).join('')
-        : this.renderConclusionBody(result.conclusion, outputLanguage, result.conclusionEvidence)}
-    </div>
-
     ${evidencePresentation ? this.renderConclusionClaimSourcesSection({claims: evidencePresentation.claims}, dataEnvelopes,
       outputLanguage, evidencePresentation.claimVerificationResult ?? undefined, evidencePresentation.claimSupport) : ''}
 
-    ${evidencePresentation
-      ? this.renderClaimVerificationSection(evidencePresentation.claimSupport, evidencePresentation.claimVerificationResult ?? undefined,
-          evidencePresentation.identityResolutions, outputLanguage, evidencePresentation.claims)
-      : `<div class="section"><h2 class="section-title">${localize(outputLanguage, '核验详情不可用', 'Verification details unavailable')}</h2>
-          <div class="claim-source-note">${localize(outputLanguage, '结构化记录无法安全完整呈现；上方结论正文仍保留。', 'The structured records cannot be rendered safely and completely. The conclusion body above is retained.')}</div></div>`}
+    ${verificationSection}
 
     <div class="footer">
       <p>${localize(outputLanguage, '由 SmartPerfetto Agent-Driven Orchestrator 生成', 'Generated by SmartPerfetto Agent-Driven Orchestrator')}</p>
-      <p style="margin-top: 5px; font-size: 12px;">Powered by Claude Agent SDK + MCP Tools</p>
     </div>
 	  </div>
 	  <script>
@@ -4370,25 +4142,34 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
       if (!section) return;
 
       var items = section.querySelectorAll('.timeline-item');
+      var visible = 0;
       var filterButtons = section.querySelectorAll('.timeline-filter-btn');
 
       filterButtons.forEach(function(btn) {
         btn.classList.remove('active');
+        btn.setAttribute('aria-pressed', 'false');
       });
       if (triggerBtn && triggerBtn.classList) {
         triggerBtn.classList.add('active');
+        triggerBtn.setAttribute('aria-pressed', 'true');
       }
 
       items.forEach(function(item) {
         var itemPhase = item.getAttribute('data-phase') || 'progress';
         var matchesPhase = phase === 'all' || itemPhase === phase;
         var isCollapsed = item.classList.contains('timeline-collapsed') && !item.classList.contains('timeline-expanded');
-        if (matchesPhase && !isCollapsed) {
+        // Collapse the full list only. A phase's first event may be past row 12.
+        if (matchesPhase && (phase !== 'all' || !isCollapsed)) {
+          visible++;
           item.classList.remove('timeline-hidden');
         } else {
           item.classList.add('timeline-hidden');
         }
       });
+      section.querySelector('.timeline-empty').hidden = visible > 0;
+      section.querySelector('.timeline-list').scrollTop = 0;
+      var toggle = section.querySelector('.timeline-collapse-btn');
+      if (toggle) toggle.hidden = phase !== 'all';
     }
 
     function toggleConversationTimelineCollapse(sectionId, btn) {
@@ -5378,7 +5159,7 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
     `).join('');
 
     return `
-    <div class="section">
+    <div class="section" id="report-verification">
       <h2 class="section-title">${claimRecords ? localize(outputLanguage, '断言验证结果', 'Claim Verification')
         : localize(outputLanguage, '身份解析', 'Identity Resolution')}</h2>
       ${statusLine ? `<div class="claim-source-note">${this.escapeHtml(statusLine)}</div>` : ''}
@@ -5741,8 +5522,8 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
     if (!envelopes || envelopes.length === 0) return '';
 
     return `
-    <div class="section">
-      <h2 class="section-title">📊 ${localize(outputLanguage, '数据详情', 'Data Details')}</h2>
+    <div class="section" id="report-data">
+      <h2 class="section-title">${localize(outputLanguage, '数据详情', 'Data Details')}</h2>
       ${envelopes.map((envelope, index) => this.renderSingleEnvelope(envelope, index, traceStartNs, outputLanguage)).join('')}
     </div>
     `;
@@ -6608,18 +6389,19 @@ ${REPORT_DOCUMENT_NO_SCRIPT}
 
     return `
     <div class="section" id="${sectionId}">
-      <h2 class="section-title">🧵 ${localize(outputLanguage, '对话时间线', 'Conversation Timeline')}</h2>
+      <h2 class="section-title">${localize(outputLanguage, '对话时间线', 'Conversation Timeline')}</h2>
       <div class="timeline-toolbar">
         <div class="timeline-filters">
-          <button class="timeline-filter-btn active" type="button" data-phase="all" onclick="filterConversationTimeline('${sectionId}', 'all', this)">${localize(outputLanguage, '全部', 'All')}</button>
-          <button class="timeline-filter-btn" type="button" data-phase="progress" onclick="filterConversationTimeline('${sectionId}', 'progress', this)">${localize(outputLanguage, '进度', 'Progress')}</button>
-          <button class="timeline-filter-btn" type="button" data-phase="thinking" onclick="filterConversationTimeline('${sectionId}', 'thinking', this)">${localize(outputLanguage, '思考', 'Thinking')}</button>
-          <button class="timeline-filter-btn" type="button" data-phase="tool" onclick="filterConversationTimeline('${sectionId}', 'tool', this)">${localize(outputLanguage, '工具', 'Tool')}</button>
-          <button class="timeline-filter-btn" type="button" data-phase="result" onclick="filterConversationTimeline('${sectionId}', 'result', this)">${localize(outputLanguage, '结果', 'Result')}</button>
-          <button class="timeline-filter-btn" type="button" data-phase="error" onclick="filterConversationTimeline('${sectionId}', 'error', this)">${localize(outputLanguage, '错误', 'Error')}</button>
+          <button class="timeline-filter-btn active" aria-pressed="true" type="button" data-phase="all" onclick="filterConversationTimeline('${sectionId}', 'all', this)">${localize(outputLanguage, '全部', 'All')}</button>
+          <button class="timeline-filter-btn" aria-pressed="false" type="button" data-phase="progress" onclick="filterConversationTimeline('${sectionId}', 'progress', this)">${localize(outputLanguage, '进度', 'Progress')}</button>
+          <button class="timeline-filter-btn" aria-pressed="false" type="button" data-phase="thinking" onclick="filterConversationTimeline('${sectionId}', 'thinking', this)">${localize(outputLanguage, '思考', 'Thinking')}</button>
+          <button class="timeline-filter-btn" aria-pressed="false" type="button" data-phase="tool" onclick="filterConversationTimeline('${sectionId}', 'tool', this)">${localize(outputLanguage, '工具', 'Tool')}</button>
+          <button class="timeline-filter-btn" aria-pressed="false" type="button" data-phase="result" onclick="filterConversationTimeline('${sectionId}', 'result', this)">${localize(outputLanguage, '结果', 'Result')}</button>
+          <button class="timeline-filter-btn" aria-pressed="false" type="button" data-phase="error" onclick="filterConversationTimeline('${sectionId}', 'error', this)">${localize(outputLanguage, '错误', 'Error')}</button>
         </div>
         ${shouldCollapse ? `<button class="timeline-collapse-btn" type="button" onclick="toggleConversationTimelineCollapse('${sectionId}', this)">${localize(outputLanguage, '展开全部', 'Expand all')}</button>` : ''}
       </div>
+      <p class="timeline-empty" hidden>${localize(outputLanguage, '该阶段没有记录', 'No events in this phase')}</p>
       <div class="timeline-list">
         ${timeline.map((item, idx) => `
           <div class="timeline-item phase-${item.phase}${shouldCollapse && idx >= defaultVisibleCount ? ' timeline-hidden timeline-collapsed' : ''}" data-phase="${this.escapeHtml(item.phase)}" data-collapsed="${shouldCollapse && idx >= defaultVisibleCount ? 'true' : 'false'}">

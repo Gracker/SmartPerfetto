@@ -204,8 +204,10 @@ export function renderComparisonHtmlReport(input: RenderComparisonHtmlReportInpu
 </head>
 <body>
   <main class="comparison-report" data-comparison-id="${escapeHtml(input.comparisonId)}">
-    <h1>SmartPerfetto Comparison Report</h1>
-    <div class="meta">Comparison ${escapeHtml(input.comparisonId)} &middot; Generated ${escapeHtml(generatedAt)}</div>
+    <header class="header">
+      <h1>SmartPerfetto Comparison Report</h1>
+      <div class="meta">Comparison ${escapeHtml(input.comparisonId)} &middot; Generated ${escapeHtml(generatedAt)}</div>
+    </header>
     <h2>User Request</h2>
     <div class="panel">${escapeHtml(input.query)}</div>
     <h2>Input Snapshots</h2>

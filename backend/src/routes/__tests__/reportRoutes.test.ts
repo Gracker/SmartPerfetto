@@ -28,7 +28,7 @@ describe('upgradeLegacyReportHtml', () => {
 
   test('upgrades old save controls once without mistaking inert marker text for assets', () => {
     const legacy = `<html><head><style>body {}</style></head><body><div class="container">
-      <p>smartperfetto-report-layout-fix-v4 smartperfetto-report-document-v1</p>
+      <p>smartperfetto-report-layout-fix-v5 smartperfetto-report-document-v1</p>
       <script>async function saveSmartPerfettoReport() {
         await fetch('/export');
       }
@@ -113,8 +113,8 @@ A[foo] --> B[bar]</pre>
 
     const upgraded = upgradeLegacyReportHtml(legacy);
     expect(upgraded).toContain('smartperfetto-report-layout-fix-v1');
-    expect(upgraded).toContain('smartperfetto-report-layout-fix-v4');
-    expect(upgraded.match(/smartperfetto-report-layout-fix-v4/g)).toHaveLength(1);
+    expect(upgraded).toContain('smartperfetto-report-layout-fix-v5');
+    expect(upgraded.match(/smartperfetto-report-layout-fix-v5/g)).toHaveLength(1);
     expect(upgraded).toContain('.metrics-grid');
     expect(upgraded).toContain('grid-template-columns: repeat(auto-fit, minmax(180px, 1fr))');
     expect(upgraded).toContain('.summary-box > strong');
@@ -123,7 +123,7 @@ A[foo] --> B[bar]</pre>
     expect(upgraded).toContain('font-size: 11px');
     const upgradedAgain = upgradeLegacyReportHtml(upgraded);
     expect(upgradedAgain).toBe(upgraded);
-    expect(upgradedAgain.match(/smartperfetto-report-layout-fix-v4/g)).toHaveLength(1);
+    expect(upgradedAgain.match(/smartperfetto-report-layout-fix-v5/g)).toHaveLength(1);
   });
 
   test('removes the Mermaid library gate from persisted causal-map reports', () => {

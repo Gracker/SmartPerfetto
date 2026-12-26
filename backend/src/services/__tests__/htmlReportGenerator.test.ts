@@ -497,7 +497,7 @@ describe('HTMLReportGenerator', () => {
       },
     });
 
-    expect(html).toContain('🧵 对话时间线');
+    expect(html).toContain('对话时间线</h2>');
     expect(html).toContain('#1');
     expect(html).toContain('#2');
     expect(html).toContain('进入阶段 discovery');
@@ -582,7 +582,7 @@ describe('HTMLReportGenerator', () => {
     expect(html).toContain('execute_sql_on:1:params_hash:reference');
     expect(html).toContain('total_rows');
     expect(html).toContain('10');
-    expect(html).toContain('smartperfetto-report-layout-fix-v4');
+    expect(html).toContain('smartperfetto-report-layout-fix-v5');
     expect(html).toContain('grid-template-columns: repeat(auto-fit, minmax(180px, 1fr))');
     expect(html).toContain('.header .meta .badge');
     expect(html).toContain('.summary-box .metric-card .metric-label');
@@ -591,7 +591,7 @@ describe('HTMLReportGenerator', () => {
       /\.summary-box \.metric-card \.metric-value \{[\s\S]*?font-size: 14px;/,
     );
     expect(html).toMatch(
-      /\.metric-card \.value,[\s\S]*?font-size: 28px;/,
+      /\.metric-card \.value,[\s\S]*?font-size: 20px;/,
     );
     expect(html).toContain('class="report-metric-table"');
     expect(html).toContain('<th>指标</th><th>数值</th>');
@@ -638,6 +638,8 @@ describe('HTMLReportGenerator', () => {
     }));
 
     const html = new HTMLReportGenerator().generateAgentDrivenHTML(data);
+    expect(html).toContain('href="#report-verification"');
+    expect(html.match(/id="report-verification"/g)).toHaveLength(1);
     expect(html).toContain('Full claim 3');
     expect(html).toContain('evidence-3-1');
     expect(html).toContain('tool-3-1');
@@ -729,6 +731,8 @@ describe('HTMLReportGenerator', () => {
     }});
     const html = new HTMLReportGenerator().generateAgentDrivenHTML(claimDetailReport(contract));
     expect(html).toContain('Keep the original conclusion.');
+    expect(html).toContain('href="#report-verification"');
+    expect(html.match(/id="report-verification"/g)).toHaveLength(1);
     expect(html).toContain('核验详情不可用');
     expect(html).not.toContain('UNSAFE_DETAIL_CANARY');
     expect(accessed).toBe(false);

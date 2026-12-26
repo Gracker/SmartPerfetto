@@ -30,7 +30,7 @@ function documents(): Record<string, string> {
   const main = generator.generateAgentDrivenHTML({traceId, query: payload, timestamp,
     outputLanguage: 'en', result, hypotheses: [], dialogue: [],
     conversationTimeline: Array.from({length: 14}, (_, i) => ({ordinal: i + 1, eventId: 'event_' + i,
-      phase: 'progress', role: 'agent', text: 'progress_' + i + (i === 13 ? ' ' + 'x'.repeat(300) + 'CONVERSATION_TAIL' : ''), timestamp})),
+      phase: i === 13 ? 'result' : 'progress', role: 'agent', text: 'progress_' + i + (i === 13 ? ' ' + 'x'.repeat(300) + 'CONVERSATION_TAIL' : ''), timestamp})),
     dataEnvelopes: [envelope, {...envelope, display: {...envelope.display, format: 'metric'}},
       {meta: {...envelope.meta, evidenceRefId: 'table-fixture'},
         display: {layer: 'list', format: 'table', title: 'Complete rows'}, data: {columns: ['thread_id', 'label', 'value'], rows}},
@@ -103,12 +103,22 @@ for (const name of ['main', 'basic', 'agent', 'master', 'legacy', 'comparison', 
     expect(await page.locator('img[onerror]').count()).toBe(0);
     for (const width of [1280, 600, 340]) {
       await page.setViewportSize({width, height: 900});
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        return new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      });
       const sizes = await page.evaluate(() => ({width: document.documentElement.clientWidth,
         scroll: document.documentElement.scrollWidth}));
       expect(sizes.scroll).toBeLessThanOrEqual(sizes.width + 1);
       if (name === 'basic') {
         const heading = await page.locator('.header h1').boundingBox();
         expect(heading?.width).toBeGreaterThan(width < 640 ? width * 0.7 : 150);
+      }
+      if (name === 'main') {
+        const metrics = page.locator('.metrics .metric-card');
+        const columns = await metrics.evaluateAll(cards =>
+          new Set(cards.map(card => card.getBoundingClientRect().left)).size);
+        expect(columns).toBe(width === 1280 ? 6 : 2);
       }
       await page.screenshot({path: info.outputPath(name + '-' + width + '.png')});
       if (name === 'main') {
@@ -132,9 +142,48 @@ for (const name of ['main', 'basic', 'agent', 'master', 'legacy', 'comparison', 
     await expect(page.locator('.report-actions')).toBeHidden();
     expect(await page.locator('details:not([open])').count()).toBe(0);
     for (const row of await page.locator('.hidden-row').all()) await expect(row).toBeVisible();
+    if (name === 'master') {
+      // A visible row can still be outside a fixed-height scrollport and
+      // disappear from the PDF. Check the last row against every clip.
+      const clipped = await page.getByText('row_13', {exact: true}).evaluate(cell => {
+        const row = cell.getBoundingClientRect();
+        for (let parent = cell.parentElement; parent; parent = parent.parentElement) {
+          const style = getComputedStyle(parent);
+          const bounds = parent.getBoundingClientRect();
+          if (style.overflowY !== 'visible' && row.bottom > bounds.bottom + 1) return true;
+        }
+        return false;
+      });
+      expect(clipped).toBe(false);
+    }
     await page.pdf({path: info.outputPath(name + '-complete.pdf')});
   });
 }
+
+test('report navigation and timeline filtering reach evidence past the collapsed preview', async ({page}) => {
+  await page.goto(base + '/main');
+  const nav = page.getByRole('navigation', {name: 'Report sections'});
+  await expect(nav.locator('a')).toHaveCount(4);
+  await expect(nav.getByText('Checks')).toHaveCount(0);
+  const conclusion = page.getByText('Final conclusion marker.');
+  await expect(conclusion).toBeInViewport();
+  await nav.getByText('Timeline').click();
+  await expect(page.locator('#conversation_timeline_section h2')).toBeInViewport();
+  const tail = page.locator('.timeline-text').last();
+  await expect(tail).toBeHidden();
+  await page.getByRole('button', {name: 'Result', exact: true}).click();
+  await expect(tail).toBeVisible();
+  await expect(page.locator('.timeline-collapse-btn')).toBeHidden();
+  await expect(tail).toContainText('CONVERSATION_TAIL');
+  await page.getByRole('button', {name: 'Error', exact: true}).click();
+  await expect(page.getByText('No events in this phase')).toBeVisible();
+  await page.getByRole('button', {name: 'All', exact: true}).click();
+  await expect(tail).toBeHidden();
+  await page.getByRole('button', {name: 'Expand all'}).click();
+  await expect(tail).toBeVisible();
+  await nav.getByText('Conclusion').click();
+  await expect(conclusion).toBeInViewport();
+});
 
 test('complete evidence rows, literal metrics, printing and sandboxed saving remain usable offline', async ({page}, info) => {
   const requests: string[] = [];
@@ -169,6 +218,9 @@ test('complete evidence rows, literal metrics, printing and sandboxed saving rem
   expect(requests.some(url => url.endsWith('/export'))).toBe(false);
   await page.context().setOffline(true);
   await page.goto('file://' + saved);
+  await expect(page.locator('.report-nav')).toHaveCount(1);
+  await page.locator('.report-nav').getByText('Data').click();
+  await expect(page.locator('#report-data h2')).toBeInViewport();
   await expect(page.locator('body')).toContainText('Final conclusion marker');
   await expect(page.locator('.report-metric-table').first()).toContainText('6.944123456ms');
   await expect(page.locator('.causal-map').first()).toBeVisible();
@@ -179,6 +231,8 @@ test('disabling scripts leaves captured rows readable', async ({browser}) => {
   try {
     const page = await context.newPage();
     await page.goto(base + '/main');
+    await page.locator('.report-nav').getByText('Conclusion').click();
+    await expect(page.locator('#report-conclusion h2')).toBeInViewport();
     await expect(page.getByText('row_13', {exact: true})).toBeVisible();
     await expect(page.locator('.timeline-text').last()).toContainText('CONVERSATION_TAIL');
     await expect(page.locator('.timeline-text').last()).toBeVisible();
