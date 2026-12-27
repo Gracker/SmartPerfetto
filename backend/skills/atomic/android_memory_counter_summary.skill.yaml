@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2024-2026 Gracker (Chris)
+# Method: google/perfetto v60.0, workflows/android_memory/system_trace_memory.md.
+# Keep raw samples, including repeated values. Clip each series independently.
+
+name: android_memory_counter_summary
+version: "1.0"
+type: atomic
+category: memory
+tier: B
+
+meta:
+  display_name: "Android 进程内存计数器趋势"
+  description: "按进程实例和轨道统计 RSS、Swap、堆、图形和引用计数。仅在有值的时间内加权，首个样本前的值未知。"
+  description_i18n:
+    en: "Memory counters by process instance and track. Time-weighted means exclude time before the first sample."
+  icon: "memory"
+  tags: [memory, rss, swap, heap, counter, atomic]
+
+triggers:
+  keywords:
+    zh: [内存计数器, 内存变化, 时间加权内存]
+    en: [memory counters, weighted rss, memory trends]
+
+prerequisites:
+  required_tables: [process, process_counter_track, counter]
+
+inputs:
+  - name: process_name
+    type: string
+    required: true
+    description: "精确进程名，不合并同名进程的不同实例"
+  - name: start_ts
+    type: timestamp
+    required: false
+    description: "窗口起点（含，ns）"
+  - name: end_ts
+    type: timestamp
+    required: false
+    description: "窗口终点（不含，ns）"
+
+steps:
+  - id: memory_counter_trends
+    type: atomic
+    name: "内存计数器时间加权均值与净变化"
+    display:
+      level: detail
+      layer: list
+      title: "进程内存计数器（按有值时长加权）"
+      columns:
+        - {name: process_name, label: "进程", type: string}
+        - {name: upid, label: "UPID", type: number}
+        - {name: track_id, label: "轨道 ID", type: number}
+        - {name: counter_name, label: "计数器", type: string}
+        - {name: unit, label: "单位", type: string}
+        - {name: samples, label: "窗口内采样数", type: number}
+        - {name: start_ts, label: "覆盖起点", type: timestamp}
+        - {name: end_ts, label: "覆盖终点", type: timestamp}
+        - {name: covered_ns, label: "有值时长", type: duration, unit: ns, format: duration_ms}
+        - {name: start_value, label: "起始值", type: number}
+        - {name: min_value, label: "最小值", type: number}
+        - {name: weighted_avg, label: "时间加权均值", type: number}
+        - {name: max_value, label: "最大值", type: number}
+        - {name: end_value, label: "结束值", type: number}
+        - {name: net_delta, label: "净变化", type: number}
+    sql: |
+      WITH tracks AS MATERIALIZED (
+        SELECT t.id, p.upid, p.name AS process_name, t.name AS counter_name,
+          CASE
+            WHEN t.name = 'Heap size (KB)' THEN 'KB'
+            WHEN t.name IN ('Bitmap Count', 'binder_proxies', 'JNI Global Refs',
+                            'JNI Weak Global Refs') THEN 'count'
+            WHEN t.name IN ('mem.rss', 'mem.rss.anon', 'mem.rss.file', 'mem.rss.shmem',
+                            'mem.rss.watermark', 'mem.swap', 'mem.virt', 'mem.locked',
+                            'GPU Memory', 'Bitmap Memory') THEN 'bytes'
+            ELSE COALESCE(NULLIF(t.unit, ''), 'unknown')
+          END AS unit,
+          MAX(COALESCE(${start_ts}, trace_start()), COALESCE(p.start_ts, trace_start())) AS lo,
+          MIN(COALESCE(${end_ts}, trace_end()), COALESCE(p.end_ts, trace_end()), trace_end()) AS hi
+        FROM process_counter_track t JOIN process p USING (upid)
+        WHERE p.name = '${process_name}' AND (
+          t.name GLOB 'mem.*' OR t.name GLOB '*HWUI*' OR t.name GLOB 'Skia *'
+          OR t.name IN ('Heap size (KB)', 'GPU Memory', 'Bitmap Count', 'Bitmap Memory',
+                        'binder_proxies', 'JNI Global Refs', 'JNI Weak Global Refs'))
+      ), spans AS (
+        SELECT c.track_id, c.value, MAX(c.ts, t.lo) AS begin_ns,
+          LEAD(c.ts, 1, t.hi) OVER w AS stop_ns,
+          SUM(c.ts >= t.lo) OVER (PARTITION BY c.track_id) AS samples
+        FROM counter c JOIN tracks t ON c.track_id = t.id
+        WHERE c.ts < t.hi
+        WINDOW w AS (PARTITION BY c.track_id ORDER BY c.ts, c.id)
+      ), covered AS (
+        SELECT track_id, samples, value, begin_ns, stop_ns, stop_ns - begin_ns AS weight,
+          FIRST_VALUE(value) OVER w AS first_val, LAST_VALUE(value) OVER w AS last_val
+        FROM spans WHERE stop_ns > begin_ns
+        WINDOW w AS (PARTITION BY track_id ORDER BY begin_ns
+                     ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+      )
+      SELECT t.process_name, t.upid, s.track_id, t.counter_name, t.unit, s.samples,
+        MIN(begin_ns) AS start_ts, MAX(stop_ns) AS end_ts, SUM(weight) AS covered_ns,
+        first_val AS start_value, MIN(value) AS min_value,
+        SUM(value * weight) / SUM(weight) AS weighted_avg,
+        MAX(value) AS max_value, last_val AS end_value, last_val - first_val AS net_delta
+      FROM covered s JOIN tracks t ON t.id = s.track_id
+      GROUP BY s.track_id
+      ORDER BY t.upid, t.counter_name, s.track_id
+      LIMIT 200
+    save_as: memory_counter_trends
+
+output:
+  format: structured

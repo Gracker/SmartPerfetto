@@ -12,7 +12,7 @@ runtime.
 | Source | Reviewed surface | Role |
 |---|---|---|
 | `https://github.com/google/perfetto` | `ai/skills/perfetto/**` at the pinned Perfetto release | Release-coupled Perfetto SQL/workflow gap check |
-| `https://github.com/android/skills` | `profilers/perfetto-sql/**` and `profilers/perfetto-trace-analysis/**` at an independently pinned commit | Android Skills methodology gap check |
+| `https://github.com/android/skills` | `profilers/android-profiler/**` at an independently pinned commit | Android Skills methodology gap check |
 
 These repositories have separate locks, commits, reports, and review decisions.
 An Android Skills repository release or `main` update never changes the pinned
@@ -87,9 +87,19 @@ Perfetto stdlib, trace processor, or official Perfetto AI Skill identity.
 | v59.1 Android process start/exit metadata | `android_process_state_residency`; lifecycle context stays separate from alive-time residency and absent metadata stays unknown | Implemented |
 | v59.1 JobScheduler track-event pending reasons | `android_job_scheduler_events`; completed-job package/UID evidence complements ATrace, with explicit cancelled-job and duration-coverage limits | Implemented |
 | v59.1 Vulkan debug names | Runtime/schema lookup only; a dedicated resource-attribution workflow needs event-time, handle-reuse and destruction fixtures | Deferred |
-| `android/skills` `profilers/perfetto-sql` | SQL guardrails, schema/stdlib lookup, idempotent execution, and explicit SPAN_JOIN non-overlap proof | Implemented |
-| `android/skills` `profilers/perfetto-trace-analysis` | Scene routing, evidence chain, dependency drill-down, and bounded secondary-bottleneck closure | Implemented |
+| [Perfetto v60 system memory](https://github.com/google/perfetto/blob/v60.0/ai/skills/perfetto/workflows/android_memory/system_trace_memory.md) | `android_memory_counter_summary/memory_counter_trends` separates process lifetimes and counter tracks, clips coverage and weights by duration. No value is inferred before the first sample. | Implemented |
+| [Android Profiler Compose](https://github.com/android/skills/blob/c3391a1fd07434c7d4e4b34838cbca26e5f569d0/profilers/android-profiler/workflows/system-trace-analysis/references/compose.md) | `compose_recomposition_hotspot/compose_phase_self_time` subtracts direct child overlap in the same window. Kotlin markers need Compose context. | Implemented |
+| [Android Profiler GPU](https://github.com/android/skills/blob/c3391a1fd07434c7d4e4b34838cbca26e5f569d0/profilers/android-profiler/workflows/system-trace-analysis/references/gpu.md) | `android_gpu_work_period_track/gpu_work` separates UID work-period elapsed and active ns, including missing active time. | Implemented |
+| `android/skills` `android-profiler/references/perfetto/sql.md` | SQL guardrails, schema/stdlib lookup, idempotent execution, and explicit SPAN_JOIN non-overlap proof | Implemented |
+| `android/skills` `android-profiler/workflows/system-trace-analysis` | Scene routing, evidence chain, dependency drill-down, and bounded secondary-bottleneck closure | Implemented |
 | `android/skills` IRQ/runnable-delay, RT policy, and catch-up-storm ideas | No new atomic Skill without a data-present fixture and semantic assertion | Deferred |
+
+The v60.0 reference is independent of the v59.2 runtime. The two revisions
+share the `slices.with_context` and `android.gpu.work_period` module sources.
+The memory query uses the existing counter, process and track tables. The
+portable workflow index also routes SQL drafting without a trace and recording
+advice. Device control, persistent external sessions, vendor-specific counter
+models and multi-session heap scripts are outside the chat tool contract.
 
 ## Acceptance
 

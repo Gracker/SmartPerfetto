@@ -136,14 +136,16 @@
         "recomposition_overview",
         "slow_recompositions",
         "composition_frequency",
-        "recomposition_frame_overlap"
+        "recomposition_frame_overlap",
+        "compose_phase_self_time"
       ],
       "required_sql_steps": [
         "frame_timeline_check",
         "recomposition_overview",
         "slow_recompositions",
         "composition_frequency",
-        "recomposition_frame_overlap"
+        "recomposition_frame_overlap",
+        "compose_phase_self_time"
       ],
       "forced_sql_steps": [
         "recomposition_frame_overlap"
@@ -161,6 +163,72 @@
         "rating"
       ],
       "required_marker": "SmartPerfetto::CASE::framework-pipelines"
+    },
+    {
+      "id": "execute-compose_phase_self_time",
+      "type": "skill",
+      "target": "compose_recomposition_hotspot",
+      "mode": "semantic",
+      "source_file": "backend/skills/atomic/compose_recomposition_hotspot.skill.yaml",
+      "parameters": {
+        "package": "com.smartperfetto.fixture"
+      },
+      "required_steps": [
+        "frame_timeline_check",
+        "recomposition_overview",
+        "slow_recompositions",
+        "composition_frequency",
+        "recomposition_frame_overlap",
+        "compose_phase_self_time"
+      ],
+      "required_sql_steps": [
+        "frame_timeline_check",
+        "recomposition_overview",
+        "slow_recompositions",
+        "composition_frequency",
+        "recomposition_frame_overlap",
+        "compose_phase_self_time"
+      ],
+      "forced_sql_steps": [
+        "recomposition_frame_overlap"
+      ],
+      "isolated_sql_probes": [],
+      "expected_condition_skips": [],
+      "semantic_step": "compose_phase_self_time",
+      "required_columns": [
+        "process_name",
+        "upid",
+        "utid",
+        "kind",
+        "slice_name",
+        "calls",
+        "inclusive_ns",
+        "self_ns"
+      ],
+      "required_marker": "SmartPerfetto::CASE::framework-pipelines",
+      "min_rows": 1,
+      "assertions": [
+        {
+          "column": "slice_name",
+          "operator": "eq",
+          "value": "Feed (Feed.kt:42)"
+        },
+        {
+          "column": "kind",
+          "operator": "eq",
+          "value": "source_marker"
+        },
+        {
+          "column": "self_ns",
+          "operator": "eq",
+          "value": 6000000
+        },
+        {
+          "column": "inclusive_ns",
+          "operator": "eq",
+          "value": 10000000
+        }
+      ]
     },
     {
       "id": "execute-pipeline_4feature_scoring",

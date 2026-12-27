@@ -424,7 +424,7 @@
     },
     "android_gpu_work_period_track": {
       "source_file": "backend/skills/atomic/android_gpu_work_period_track.skill.yaml",
-      "source_sha256": "dad0f300552c8a78618be018d8930c345109988d414c37fcef819ee4752758f5",
+      "source_sha256": "5410fa03ce86abc172d1a67691167803205b8411c18d1ec38f5abe6307564013",
       "type": "atomic",
       "execution": "steps",
       "declared_modules": [
@@ -439,9 +439,11 @@
           "id": "gpu_work",
           "at": "steps[0].sql",
           "top_level_index": 0,
-          "sha256": "10475b05319966a8f33cbc6225cb8b5c9c8e22259946e9e9135c0c5d53217a06",
+          "sha256": "1c175275ca255260bb710127777aa236f9025357645aac9098bd3c661238968b",
           "required_columns": [
             "ts",
+            "active_ns",
+            "gpu_id",
             "dur_ms",
             "uid"
           ],
@@ -1024,6 +1026,51 @@
           "placeholders": [
             "${start_ts}",
             "${end_ts}"
+          ],
+          "process_scope_valid": null,
+          "forceable": true
+        }
+      ]
+    },
+    "android_memory_counter_summary": {
+      "source_file": "backend/skills/atomic/android_memory_counter_summary.skill.yaml",
+      "source_sha256": "ec0acbd2b0bc33782f6f01d1cdec0c78998501f9dabebf56e136ee02290d1fa0",
+      "type": "atomic",
+      "execution": "steps",
+      "declared_modules": [],
+      "top_level_steps": [
+        "memory_counter_trends"
+      ],
+      "unexecuted_sql": false,
+      "units": [
+        {
+          "id": "memory_counter_trends",
+          "at": "steps[0].sql",
+          "top_level_index": 0,
+          "sha256": "cd087d7e3a33a84c51ca6b0d5800197e41ed78f48b78ee823e6a9877f26dea9c",
+          "required_columns": [
+            "process_name",
+            "upid",
+            "track_id",
+            "counter_name",
+            "unit",
+            "samples",
+            "start_ts",
+            "end_ts",
+            "covered_ns",
+            "start_value",
+            "min_value",
+            "weighted_avg",
+            "max_value",
+            "end_value",
+            "net_delta"
+          ],
+          "has_condition": false,
+          "read_only": true,
+          "placeholders": [
+            "${start_ts}",
+            "${end_ts}",
+            "${process_name}"
           ],
           "process_scope_valid": null,
           "forceable": true
@@ -5164,7 +5211,7 @@
     },
     "compose_recomposition_hotspot": {
       "source_file": "backend/skills/atomic/compose_recomposition_hotspot.skill.yaml",
-      "source_sha256": "ba394bc6522c94269f377cc156491c1e086d8b56f93d0b139390c08f76100b3b",
+      "source_sha256": "f55a189a0b8a5c2ad0e8069fdf5c640ba5668f6833b4e41c64063669e1cb5108",
       "type": "atomic",
       "execution": "steps",
       "declared_modules": [
@@ -5176,7 +5223,8 @@
         "recomposition_overview",
         "slow_recompositions",
         "composition_frequency",
-        "recomposition_frame_overlap"
+        "recomposition_frame_overlap",
+        "compose_phase_self_time"
       ],
       "unexecuted_sql": false,
       "units": [
@@ -5288,6 +5336,31 @@
             "${package}",
             "${start_ts}",
             "${end_ts}"
+          ],
+          "process_scope_valid": null,
+          "forceable": true
+        },
+        {
+          "id": "compose_phase_self_time",
+          "at": "steps[5].sql",
+          "top_level_index": 5,
+          "sha256": "5883e95e13b3aa630aa5b930230fa880db8f6ed40439d9ee087a86ebab906678",
+          "required_columns": [
+            "process_name",
+            "upid",
+            "utid",
+            "kind",
+            "slice_name",
+            "calls",
+            "inclusive_ns",
+            "self_ns"
+          ],
+          "has_condition": false,
+          "read_only": true,
+          "placeholders": [
+            "${start_ts}",
+            "${end_ts}",
+            "${package}"
           ],
           "process_scope_valid": null,
           "forceable": true

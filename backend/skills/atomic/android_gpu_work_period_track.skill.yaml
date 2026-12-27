@@ -9,14 +9,16 @@
 # 提取 GPU 实际工作区间（与功耗模型联动 — wattson.gpu 依赖此数据）。
 
 name: android_gpu_work_period_track
-version: "1.0"
+version: "1.1"
 type: atomic
 category: gpu
 tier: B
 
 meta:
   display_name: "GPU Work Period"
-  description: "GPU 实际工作区间（功耗模型前置数据）"
+  description: "按 UID 和 GPU 区分工作区间长度与实际活跃时长，缺失活跃时长时保留空值"
+  description_i18n:
+    en: "GPU work periods by UID and GPU, separating elapsed time from recorded active time."
   icon: "memory"
   tags: [gpu, work_period, power, wattson, atomic]
 
@@ -38,7 +40,7 @@ inputs:
 steps:
   - id: gpu_work
     type: atomic
-    name: "GPU 工作区间"
+    name: "GPU 工作区间与活跃时长"
     display:
       level: detail
       layer: list
@@ -47,8 +49,10 @@ steps:
         - name: ts
           label: "起始"
           type: timestamp
+        - {name: active_ns, label: "GPU 活跃时长", type: duration, unit: ns, format: duration_ms}
+        - {name: gpu_id, label: "GPU ID", type: number}
         - name: dur_ms
-          label: "时长(ms)"
+          label: "区间长度(ms)"
           type: duration
           format: duration_ms
         - name: uid
@@ -57,6 +61,8 @@ steps:
     sql: |
       SELECT
         s.ts,
+        s.dur,
+        CASE WHEN s.thread_dur BETWEEN 0 AND s.dur THEN s.thread_dur END AS active_ns,
         ROUND(s.dur / 1e6, 2) AS dur_ms,
         t.uid,
         t.gpu_id
@@ -74,5 +80,5 @@ steps:
               AND ('${package}' = '' OR p.package_name = '${package}' OR p.package_name GLOB '${package}:*')
           )
         )
-      ORDER BY s.ts ASC
+      ORDER BY s.ts, s.id
       LIMIT 100

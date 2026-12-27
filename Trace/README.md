@@ -10,9 +10,9 @@ This directory is the source-controlled trace test and reference corpus.
 
 Evidence tiers: R1=6, R2=0, R3=31.
 
-Pinned Perfetto SQL source: `29152f8a351a694abdb6c67cda65084d319b808a`. The generated coverage ledger contains 258 Skill SQL source contracts and 2 canonical portable SQL source checks with exact source hashes and upstream module paths.
+Pinned Perfetto SQL source: `29152f8a351a694abdb6c67cda65084d319b808a`. The generated coverage ledger contains 259 Skill SQL source contracts and 2 canonical portable SQL source checks with exact source hashes and upstream module paths.
 
-Skill execution quality: 296 source-column-backed semantic, 33 execution-only composition, 1 expected-empty negative, 11 explicit deferred prerequisite, 36 definition-only.
+Skill execution quality: 298 source-column-backed semantic, 33 execution-only composition, 1 expected-empty negative, 11 explicit deferred prerequisite, 36 definition-only.
 
 Exact-scope unit bindings (each `exact_sql` and each UPID-bound target step): 36 semantic, 127 execution-only.
 
@@ -74,7 +74,7 @@ Every constructed case is an analysis scenario unless its `case.json` declares `
 | [Lock holder intervals (android.lock_held)](./constructed/lock-held-ownership/) | io | Android 16 / API 36 (tested API 35-36) | android-startup-heavy | 1 target(s) |
 | [Main-thread work between animation frames](./constructed/main-thread-frame-work/) | scrolling | Android 16 / API 36 (tested API 35-36) | android-scroll-customer | 1 target(s) |
 | [Media, network, and camera pipeline](./constructed/media-network-camera/) | media | Android 16 / API 36 (tested API 35-36) | android-scroll-customer | 8 target(s) |
-| [Memory and GC pressure](./constructed/memory-gc-pressure/) | memory | Android 16 / API 36 (tested API 35-36) | android-startup-light | 20 target(s) |
+| [Memory and GC pressure](./constructed/memory-gc-pressure/) | memory | Android 16 / API 36 (tested API 35-36) | android-startup-light | 21 target(s) |
 | [Exact process PMU attribution without callstacks](./constructed/pmu-process-attribution/) | general | Android 16 / API 36 (tested API 35-36) | android-startup-light | 1 target(s) |
 | [Power and thermal throttling](./constructed/power-thermal/) | power | Android 16 / API 36 (tested API 35-36) | android-scroll-customer | 19 target(s) |
 | [Process restart: two instances of one package](./constructed/process-restart-isolation/) | cpu | Android 16 / API 36 (tested API 35-36) | android-scroll-customer | 9 target(s) |

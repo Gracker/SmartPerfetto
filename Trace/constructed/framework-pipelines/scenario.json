@@ -266,6 +266,30 @@
       "process": "app-child",
       "thread": "child-main",
       "name": "WorkerLoadMarker"
+    },
+    {
+      "type": "atrace-slice",
+      "at_ns": "900000000",
+      "duration_ns": "20000000",
+      "process": "app",
+      "thread": "main",
+      "name": "Compose:recompose"
+    },
+    {
+      "type": "atrace-slice",
+      "at_ns": "902000000",
+      "duration_ns": "10000000",
+      "process": "app",
+      "thread": "main",
+      "name": "Feed (Feed.kt:42)"
+    },
+    {
+      "type": "atrace-slice",
+      "at_ns": "904000000",
+      "duration_ns": "4000000",
+      "process": "app",
+      "thread": "main",
+      "name": "nested work"
     }
   ]
 }

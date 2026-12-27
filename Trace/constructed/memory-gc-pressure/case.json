@@ -58,6 +58,7 @@
       "android_heap_dominator_path_extract",
       "android_heap_graph_leak_candidates",
       "android_heap_graph_summary",
+      "android_memory_counter_summary",
       "android_memory_v57_ai_diagnostics",
       "dmabuf_analysis",
       "gc_analysis",
@@ -246,6 +247,67 @@
           "status"
         ],
         "required_marker": "SmartPerfetto::CASE::memory-gc-pressure"
+      },
+      {
+        "id": "execute-android_memory_counter_summary",
+        "type": "skill",
+        "target": "android_memory_counter_summary",
+        "mode": "semantic",
+        "source_file": "backend/skills/atomic/android_memory_counter_summary.skill.yaml",
+        "parameters": {
+          "process_name": "com.smartperfetto.fixture"
+        },
+        "required_steps": [
+          "memory_counter_trends"
+        ],
+        "required_sql_steps": [
+          "memory_counter_trends"
+        ],
+        "forced_sql_steps": [],
+        "isolated_sql_probes": [],
+        "expected_condition_skips": [],
+        "required_marker": "SmartPerfetto::CASE::memory-gc-pressure",
+        "semantic_step": "memory_counter_trends",
+        "required_columns": [
+          "process_name",
+          "upid",
+          "track_id",
+          "counter_name",
+          "unit",
+          "samples",
+          "start_ts",
+          "end_ts",
+          "covered_ns",
+          "start_value",
+          "min_value",
+          "weighted_avg",
+          "max_value",
+          "end_value",
+          "net_delta"
+        ],
+        "min_rows": 1,
+        "assertions": [
+          {
+            "column": "counter_name",
+            "operator": "eq",
+            "value": "Heap size (KB)"
+          },
+          {
+            "column": "unit",
+            "operator": "eq",
+            "value": "KB"
+          },
+          {
+            "column": "samples",
+            "operator": "eq",
+            "value": 2
+          },
+          {
+            "column": "net_delta",
+            "operator": "eq",
+            "value": -65536
+          }
+        ]
       },
       {
         "id": "execute-android_memory_v57_ai_diagnostics",

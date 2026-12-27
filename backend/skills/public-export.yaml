@@ -10,10 +10,10 @@ excluded_runtime_paths:
 fixture_manifest_source: backend/skills/public-fixtures.yaml
 official_perfetto:
   repository: https://github.com/google/perfetto
-  tag: v59.2
-  commit: 66737606c948d6c46aa14f72d62254b7b98e1c63
+  tag: v60.0
+  commit: 94182a3dcb832f85f16f14f5788e9e93e4b5425e
   rpc_api_version: 14
-  stdlib_tree: 5a9a1eb9ef4de45444fa2445820405456215c01e
+  stdlib_tree: 4e56386b06736cc4a0fafa7f1caa72f1c9d3a335
   official_skill_reference: ai/skills/perfetto/SKILL-template.md
   official_skill_role: gap_check_only
 runtime_perfetto:
@@ -1060,6 +1060,11 @@ skills:
     workflow: memory
     disposition: exported
     destination: references/generated/skills/android_heap_dominator_path_extract.md
+  android_memory_counter_summary:
+    source: backend/skills/atomic/android_memory_counter_summary.skill.yaml
+    workflow: memory
+    disposition: exported
+    destination: references/generated/skills/android_memory_counter_summary.md
   android_memory_v57_ai_diagnostics:
     source: backend/skills/composite/android_memory_v57_ai_diagnostics.skill.yaml
     workflow: memory

@@ -22,10 +22,24 @@
       "semantic_step": "gpu_work",
       "required_columns": [
         "ts",
+        "active_ns",
+        "gpu_id",
         "dur_ms",
         "uid"
       ],
-      "required_marker": "SmartPerfetto::CASE::gpu-workload"
+      "required_marker": "SmartPerfetto::CASE::gpu-workload",
+      "assertions": [
+        {
+          "column": "dur_ms",
+          "operator": "eq",
+          "value": 30
+        },
+        {
+          "column": "active_ns",
+          "operator": "eq",
+          "value": 24000000
+        }
+      ]
     },
     {
       "id": "execute-gpu_analysis",

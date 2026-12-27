@@ -7,11 +7,11 @@
     "authoredNarrativeRemainsVerbatim": true
   },
   "inventory": {
-    "skillCount": 258,
+    "skillCount": 259,
     "pipelineDefinitionCount": 35,
     "moduleExpertCount": 18,
-    "stepCount": 1409,
-    "explicitColumnCount": 5485
+    "stepCount": 1413,
+    "explicitColumnCount": 5510
   },
   "skills": {
     "ams_module": {
@@ -841,8 +841,8 @@
         "en": "GPU Work Period"
       },
       "description": {
-        "zh-CN": "GPU 实际工作区间（功耗模型前置数据）",
-        "en": "Analyzes Android GPU Work Period Track using trace metrics and supporting evidence."
+        "zh-CN": "按 UID 和 GPU 区分工作区间长度与实际活跃时长，缺失活跃时长时保留空值",
+        "en": "GPU work periods by UID and GPU, separating elapsed time from recorded active time."
       },
       "type": "atomic",
       "steps": {
@@ -866,9 +866,21 @@
                 "en": "Ts"
               }
             },
+            "active_ns": {
+              "label": {
+                "zh-CN": "GPU 活跃时长",
+                "en": "Active ns"
+              }
+            },
+            "gpu_id": {
+              "label": {
+                "zh-CN": "GPUId",
+                "en": "GPU ID"
+              }
+            },
             "dur_ms": {
               "label": {
-                "zh-CN": "时长(ms)",
+                "zh-CN": "区间长度(ms)",
                 "en": "Dur ms"
               }
             },
@@ -2229,6 +2241,134 @@
               }
             }
           },
+          "synthesizeLabels": {}
+        }
+      }
+    },
+    "android_memory_counter_summary": {
+      "displayName": {
+        "zh-CN": "Android 进程内存计数器趋势",
+        "en": "Android Memory Counter Summary"
+      },
+      "description": {
+        "zh-CN": "按进程实例和轨道统计 RSS、Swap、堆、图形和引用计数。仅在有值的时间内加权，首个样本前的值未知。",
+        "en": "Memory counters by process instance and track. Time-weighted means exclude time before the first sample."
+      },
+      "type": "atomic",
+      "steps": {
+        "__synthesize_summary__": {
+          "title": {
+            "zh-CN": "洞见摘要",
+            "en": "Insight Summary"
+          },
+          "columns": {},
+          "synthesizeLabels": {}
+        },
+        "memory_counter_trends": {
+          "title": {
+            "zh-CN": "进程内存计数器（按有值时长加权）",
+            "en": "Memory Counter Trends"
+          },
+          "columns": {
+            "process_name": {
+              "label": {
+                "zh-CN": "进程",
+                "en": "Process Name"
+              }
+            },
+            "upid": {
+              "label": {
+                "zh-CN": "UPID",
+                "en": "UPID"
+              }
+            },
+            "track_id": {
+              "label": {
+                "zh-CN": "轨道 ID",
+                "en": "Track Id"
+              }
+            },
+            "counter_name": {
+              "label": {
+                "zh-CN": "计数器",
+                "en": "Counter Name"
+              }
+            },
+            "unit": {
+              "label": {
+                "zh-CN": "单位",
+                "en": "Unit"
+              }
+            },
+            "samples": {
+              "label": {
+                "zh-CN": "窗口内采样数",
+                "en": "Samples"
+              }
+            },
+            "start_ts": {
+              "label": {
+                "zh-CN": "覆盖起点",
+                "en": "Start Ts"
+              }
+            },
+            "end_ts": {
+              "label": {
+                "zh-CN": "覆盖终点",
+                "en": "End Ts"
+              }
+            },
+            "covered_ns": {
+              "label": {
+                "zh-CN": "有值时长",
+                "en": "Covered ns"
+              }
+            },
+            "start_value": {
+              "label": {
+                "zh-CN": "起始值",
+                "en": "Start Value"
+              }
+            },
+            "min_value": {
+              "label": {
+                "zh-CN": "最小值",
+                "en": "Min Value"
+              }
+            },
+            "weighted_avg": {
+              "label": {
+                "zh-CN": "时间加权均值",
+                "en": "Weighted Avg"
+              }
+            },
+            "max_value": {
+              "label": {
+                "zh-CN": "最大值",
+                "en": "Max Value"
+              }
+            },
+            "end_value": {
+              "label": {
+                "zh-CN": "结束值",
+                "en": "End Value"
+              }
+            },
+            "net_delta": {
+              "label": {
+                "zh-CN": "净变化",
+                "en": "Net Delta"
+              }
+            }
+          },
+          "synthesizeLabels": {}
+        },
+        "root": {
+          "title": {
+            "zh-CN": "Android 进程内存计数器趋势",
+            "en": "Android Memory Counter Summary"
+          },
+          "columns": {},
           "synthesizeLabels": {}
         }
       }
@@ -11854,6 +11994,63 @@
             "en": "Insight Summary"
           },
           "columns": {},
+          "synthesizeLabels": {}
+        },
+        "compose_phase_self_time": {
+          "title": {
+            "zh-CN": "Compose 主线程耗时（含子项与自身）",
+            "en": "Compose Phase Self Time"
+          },
+          "columns": {
+            "process_name": {
+              "label": {
+                "zh-CN": "进程",
+                "en": "Process Name"
+              }
+            },
+            "upid": {
+              "label": {
+                "zh-CN": "UPID",
+                "en": "UPID"
+              }
+            },
+            "utid": {
+              "label": {
+                "zh-CN": "UTID",
+                "en": "UTID"
+              }
+            },
+            "kind": {
+              "label": {
+                "zh-CN": "标记类型",
+                "en": "Kind"
+              }
+            },
+            "slice_name": {
+              "label": {
+                "zh-CN": "阶段或函数",
+                "en": "Slice Name"
+              }
+            },
+            "calls": {
+              "label": {
+                "zh-CN": "相交次数",
+                "en": "Calls"
+              }
+            },
+            "inclusive_ns": {
+              "label": {
+                "zh-CN": "含子项耗时",
+                "en": "Inclusive ns"
+              }
+            },
+            "self_ns": {
+              "label": {
+                "zh-CN": "自身耗时",
+                "en": "Self ns"
+              }
+            }
+          },
           "synthesizeLabels": {}
         },
         "composition_frequency": {

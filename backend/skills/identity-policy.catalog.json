@@ -131,6 +131,21 @@
     "android_kernel_wakelock_summary": {
       "policy": "none"
     },
+    "android_memory_counter_summary": {
+      "policy": "verify_if_present",
+      "scope": "process",
+      "aliases": [
+        "package",
+        "process_name",
+        "package_name",
+        "target_package",
+        "app_package",
+        "packageName",
+        "processName"
+      ],
+      "rewriteTo": "recommended_process_name_param",
+      "minConfidence": 50
+    },
     "android_memory_v57_ai_diagnostics": {
       "policy": "verify_if_present",
       "scope": "process",

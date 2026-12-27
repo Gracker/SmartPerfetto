@@ -9,7 +9,7 @@
 # 分析 Recomposition/Compose 相关 Slice 的频率和耗时分布。
 
 name: compose_recomposition_hotspot
-version: "1.0"
+version: "1.1"
 type: atomic
 category: rendering
 tier: B
@@ -398,6 +398,53 @@ steps:
       LIMIT 100
     save_as: recomposition_frame_overlap
     condition: "frame_timeline.data[0]?.has_frame_timeline === 1"
+
+  # android/skills android-profiler, system-trace-analysis/references/compose.md.
+  # Subtract direct children inside the same clipped window. Inclusive times overlap.
+  - id: compose_phase_self_time
+    type: atomic
+    name: "Compose 主线程阶段与 Composable 自身耗时"
+    display:
+      level: detail
+      layer: list
+      title: "Compose 主线程耗时（含子项与自身）"
+      columns:
+        - {name: process_name, label: "进程", type: string}
+        - {name: upid, label: "UPID", type: number}
+        - {name: utid, label: "UTID", type: number}
+        - {name: kind, label: "标记类型", type: string}
+        - {name: slice_name, label: "阶段或函数", type: string}
+        - {name: calls, label: "相交次数", type: number}
+        - {name: inclusive_ns, label: "含子项耗时", type: duration, unit: ns, format: duration_ms}
+        - {name: self_ns, label: "自身耗时", type: duration, unit: ns, format: duration_ms}
+    sql: |
+      WITH selected AS MATERIALIZED (
+        SELECT id, track_id, upid, utid, process_name, name AS slice_name,
+          CASE WHEN name GLOB '*(*.kt:*)' THEN 'source_marker' ELSE 'phase' END AS kind,
+          MAX(ts, COALESCE(${start_ts}, trace_start())) AS lo,
+          MIN(ts + dur, COALESCE(${end_ts}, trace_end())) AS hi
+        FROM thread_slice
+        WHERE is_main_thread = 1 AND dur > 0
+          AND ('${package}' = '' OR process_name = '${package}' OR process_name GLOB '${package}:*')
+          AND (name IN ('Recomposer:recompose', 'Compose:recompose', 'Compose:applyChanges',
+                        'Compose:onRemembered', 'Compose:onForgotten', 'AndroidOwner:onMeasure',
+                        'AndroidOwner:onLayout', 'AndroidOwner:measureAndLayout', 'AndroidOwner:draw')
+               OR name GLOB 'compose:lazy:prefetch:*' OR name GLOB '*(*.kt:*)')
+      ), costs AS (
+        SELECT s.upid, s.utid, s.process_name, s.kind, s.slice_name, s.hi - s.lo AS inclusive_ns,
+          s.hi - s.lo - COALESCE(SUM(MIN(s.hi, c.ts + c.dur) - MAX(s.lo, c.ts)), 0) AS self_ns
+        FROM selected s LEFT JOIN slice c ON c.parent_id = s.id AND c.track_id = s.track_id
+          AND c.dur > 0 AND c.ts < s.hi AND c.ts + c.dur > s.lo
+        WHERE s.hi > s.lo
+        GROUP BY s.id
+      )
+      SELECT process_name, upid, utid, kind, slice_name, COUNT(*) AS calls,
+        SUM(inclusive_ns) AS inclusive_ns, SUM(self_ns) AS self_ns
+      FROM costs
+      GROUP BY upid, utid, kind, slice_name
+      ORDER BY self_ns DESC, upid, utid, slice_name
+      LIMIT 100
+    save_as: compose_phase_self_time
 
 output:
   format: structured
