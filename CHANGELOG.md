@@ -13,6 +13,25 @@ Detailed commit-level history is available via `git log`.
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-28
+
+### Added
+
+- Inspect Android memory cgroup samples by process, UID and subtree with `android_memcg_intervals`. The result distinguishes unlimited limits from missing samples, clips intervals to the selected window and excludes time after process exit.
+- Match GPU compute launches with their process-scoped logical queues, executed graph nodes and static incoming dependencies when recorded. The battery timeline also shows the device's recorded energy counter in µWh.
+- Connect an eligible ChatGPT subscription in local provider settings, select a model and review plan usage. Find Android Profiler guides and named signals with or without an open trace.
+- Inspect process memory over a time window, Compose self time and GPU active time. Use the compact analysis workspace and updated offline HTML reports.
+
+### Changed
+
+- Sync the Perfetto UI, WebAssembly engines, native trace processors and SQL references to [Google Perfetto main at 7e86efa664](https://github.com/google/perfetto/commit/7e86efa66417f88aac4d9d92ad495165ffbe1b42) after v60.0 (RPC API 15). The new memory and GPU queries report unsupported capabilities explicitly on the previous processor.
+- Ship the Perfetto SQL formatter assets from the same versioned manifest in source, Docker and portable distributions.
+
+### Fixed
+
+- Keep the upload indicator out of assistant history so a connected trace shows one ready message. Restore scrolling after Markdown layout and keep local provider import actions visible.
+- Keep measured evidence linked to the saved Pi analysis. Show which metrics were collected even when their relevance to the question still needs interpretation.
+
 ## [1.23.0] - 2026-12-21
 
 ### Added
@@ -1332,7 +1351,8 @@ Superseded during release verification. Use 1.20.3 for distributed builds.
 - HTML report generation and CSV / JSON export.
 - AGPL v3.0 licensing throughout.
 
-[Unreleased]: https://github.com/Gracker/SmartPerfetto/compare/v1.23.0...HEAD
+[Unreleased]: https://github.com/Gracker/SmartPerfetto/compare/v1.24.0...HEAD
+[1.24.0]: https://github.com/Gracker/SmartPerfetto/compare/v1.23.0...v1.24.0
 [1.23.0]: https://github.com/Gracker/SmartPerfetto/compare/v1.22.0...v1.23.0
 [1.22.0]: https://github.com/Gracker/SmartPerfetto/compare/v1.21.1...v1.22.0
 [1.21.1]: https://github.com/Gracker/SmartPerfetto/compare/v1.20.3...v1.21.1
