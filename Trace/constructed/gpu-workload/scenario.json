@@ -240,7 +240,9 @@
         "shared_mem_dynamic": 0,
         "barriers_per_block": 1,
         "waves_per_multiprocessor": 2
-      }
+      },
+      "graph_name": "FixtureGraph",
+      "logical_queue_id": "4294967303"
     },
     {
       "type": "gpu-memory-total",

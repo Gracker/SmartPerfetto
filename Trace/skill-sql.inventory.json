@@ -1032,6 +1032,66 @@
         }
       ]
     },
+    "android_memcg_intervals": {
+      "source_file": "backend/skills/atomic/android_memcg_intervals.skill.yaml",
+      "source_sha256": "9d2e05b87e2c8ac2ec4992a547574388d48d982e35217556025201dc81645e51",
+      "type": "atomic",
+      "execution": "steps",
+      "declared_modules": [
+        "android.memory.memcg"
+      ],
+      "top_level_steps": [
+        "memcg_capability",
+        "memory_intervals"
+      ],
+      "unexecuted_sql": false,
+      "units": [
+        {
+          "id": "memcg_capability",
+          "at": "steps[0].sql",
+          "top_level_index": 0,
+          "sha256": "4626585f50c7e6e060e28bc7cf257ef80864f47c95012ca093043db3c773f4e1",
+          "required_columns": [
+            "status"
+          ],
+          "has_condition": false,
+          "read_only": true,
+          "placeholders": [],
+          "process_scope_valid": null,
+          "forceable": true
+        },
+        {
+          "id": "memory_intervals",
+          "at": "steps[1].sql",
+          "top_level_index": 1,
+          "sha256": "3f0091ac505af4995468146c2f00f2ce0f8188ffaeb1f468779fad55663d9b81",
+          "required_columns": [
+            "level",
+            "subtree",
+            "uid",
+            "upid",
+            "process_name",
+            "track_id",
+            "start_ts",
+            "dur_ns",
+            "counter_key",
+            "value",
+            "unit",
+            "is_unlimited"
+          ],
+          "has_condition": true,
+          "read_only": true,
+          "placeholders": [
+            "${start_ts}",
+            "${end_ts}",
+            "${process_name}",
+            "${max_rows|100}"
+          ],
+          "process_scope_valid": null,
+          "forceable": true
+        }
+      ]
+    },
     "android_memory_counter_summary": {
       "source_file": "backend/skills/atomic/android_memory_counter_summary.skill.yaml",
       "source_sha256": "ec0acbd2b0bc33782f6f01d1cdec0c78998501f9dabebf56e136ee02290d1fa0",
@@ -2443,7 +2503,7 @@
     },
     "battery_charge_timeline": {
       "source_file": "backend/skills/atomic/battery_charge_timeline.skill.yaml",
-      "source_sha256": "f2c833e0011fe26b5fa5876a09017049993e4ccd8fb399900e18e730417a037b",
+      "source_sha256": "c011a585bead066ad7063eb632ef3ae17928ffb5f7894e28bb82c5ebc2244bcb",
       "type": "atomic",
       "execution": "steps",
       "declared_modules": [
@@ -2458,11 +2518,12 @@
           "id": "battery_samples",
           "at": "steps[0].sql",
           "top_level_index": 0,
-          "sha256": "e1ca9969fcbf608146199c092666eefe62ebc3d06d446d044b828db64c2e0daa",
+          "sha256": "7828562737ea6b8f5a1c9cd5062d2825852c4a7838f3f87a39f2c458557072f6",
           "required_columns": [
             "ts",
             "capacity_pct",
             "charge_uah",
+            "energy_counter_uwh",
             "voltage_uv",
             "current_ua"
           ],
@@ -9612,16 +9673,19 @@
     },
     "gpu_compute_kernel_analysis": {
       "source_file": "backend/skills/composite/gpu_compute_kernel_analysis.skill.yaml",
-      "source_sha256": "04ce0fdb105d89c591b8d24656540615492754eb847da9f8bec211de2a39e9df",
+      "source_sha256": "02d19b1e7d41dcd0300045982e570237946ab7e6c047676db95c9adda259d64e",
       "type": "composite",
       "execution": "steps",
       "declared_modules": [
-        "prelude.after_eof.events"
+        "prelude.after_eof.events",
+        "std.gpu.graph"
       ],
       "top_level_steps": [
         "data_check",
         "kernel_summary",
         "launch_configuration",
+        "graph_capability",
+        "execution_metadata",
         "no_compute_contract",
         "missing_launch_args_contract"
       ],
@@ -9704,9 +9768,50 @@
           "forceable": true
         },
         {
-          "id": "no_compute_contract",
+          "id": "graph_capability",
           "at": "steps[3].sql",
           "top_level_index": 3,
+          "sha256": "de6cfa71b2f22b7c7b9b7e6a27a05d6c94d37ef6b2722e50e903e20939e90294",
+          "required_columns": [
+            "status"
+          ],
+          "has_condition": false,
+          "read_only": true,
+          "placeholders": [],
+          "process_scope_valid": null,
+          "forceable": true
+        },
+        {
+          "id": "execution_metadata",
+          "at": "steps[4].sql",
+          "top_level_index": 4,
+          "sha256": "b94f37f4a57597af4c18512ee5c3ce017391088147b5db7d2163e166f21460bd",
+          "required_columns": [
+            "launch_id",
+            "slice_id",
+            "upid",
+            "logical_queue_id",
+            "graph_id",
+            "graph_name",
+            "node_id",
+            "node_name",
+            "incoming_edges"
+          ],
+          "has_condition": true,
+          "read_only": true,
+          "placeholders": [
+            "${start_ts}",
+            "${end_ts}",
+            "${ugpu}",
+            "${max_rows|50}"
+          ],
+          "process_scope_valid": null,
+          "forceable": true
+        },
+        {
+          "id": "no_compute_contract",
+          "at": "steps[5].sql",
+          "top_level_index": 5,
           "sha256": "0c2c46707aaf20059f6679e4d28f00bbaef9a8230bc9c8367ab6ba2f110b1556",
           "required_columns": [
             "status",
@@ -9720,8 +9825,8 @@
         },
         {
           "id": "missing_launch_args_contract",
-          "at": "steps[4].sql",
-          "top_level_index": 4,
+          "at": "steps[6].sql",
+          "top_level_index": 6,
           "sha256": "bee7b545f954c86167788d89ace84a397a0d4da43880909599353134a0fd09f2",
           "required_columns": [
             "status",

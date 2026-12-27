@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Gracker (Chris)
+
+name: android_memcg_intervals
+version: "1.0"
+type: atomic
+category: memory
+tier: B
+
+meta:
+  display_name: "Android 内存控制组用量、限制与事件"
+  description: "按进程、UID 或顶层 cgroup 查看 linux.cgroup 记录的用量、限制和累计事件。按生命周期裁剪，不跨层累加。"
+  description_i18n:
+    en: "Inspect linux.cgroup memory usage, limits and cumulative events by process, UID or subtree. Process intervals stop at exit. Never sum nested groups."
+  icon: "memory"
+  tags: [memory, memcg, cgroup, oom, pressure]
+
+triggers:
+  keywords:
+    zh: [内存控制组, memcg, cgroup, 内存上限, 内存限流]
+    en: [memcg, memory cgroup, memory.high, memory.max, memory.events]
+
+prerequisites:
+  modules: [android.memory.memcg]
+
+inputs:
+  - name: process_name
+    type: string
+    required: false
+    description: "精确进程名。指定时只返回该名称的进程级轨道，按 UPID 分开"
+  - name: start_ts
+    type: timestamp
+    required: false
+    description: "窗口起点（含，ns）"
+  - name: end_ts
+    type: timestamp
+    required: false
+    description: "窗口终点（不含，ns）"
+  - name: max_rows
+    type: integer
+    required: false
+    default: 100
+    description: "按时间返回的区间数，最多 500 条"
+
+steps:
+  - id: memcg_capability
+    type: atomic
+    name: "内存控制组可用性"
+    display:
+      level: detail
+      layer: overview
+      title: "内存控制组采集状态"
+      columns:
+        - {name: status, label: "状态", type: string}
+    sql: |
+      SELECT CASE
+        WHEN (SELECT COUNT(*) FROM pragma_table_info('android_memcg_intervals')
+              WHERE name IN ('ts', 'dur', 'track_id', 'level', 'subtree', 'uid', 'upid', 'key', 'value')) < 9
+          THEN 'runtime_lacks_memcg'
+        WHEN NOT EXISTS (SELECT 1 FROM counter_track WHERE type IN ('memcg_process', 'memcg_uid', 'memcg_top'))
+          THEN 'no_memcg_tracks'
+        ELSE 'available'
+      END AS status
+    save_as: memcg_capability
+
+  - id: memory_intervals
+    type: atomic
+    name: "内存控制组采样区间"
+    condition: "memcg_capability.data[0]?.status === 'available'"
+    display:
+      level: key
+      layer: list
+      title: "内存控制组用量、限制与累计事件"
+      columns:
+        - {name: level, label: "层级", type: string}
+        - {name: subtree, label: "子树", type: string}
+        - {name: uid, label: "UID", type: number}
+        - {name: upid, label: "UPID", type: number}
+        - {name: process_name, label: "进程", type: string}
+        - {name: track_id, label: "轨道 ID", type: number}
+        - {name: start_ts, label: "起点", type: timestamp}
+        - {name: dur_ns, label: "覆盖时长", type: duration, unit: ns}
+        - {name: counter_key, label: "计数器", type: string}
+        - {name: value, label: "采样值", type: number}
+        - {name: unit, label: "单位", type: string}
+        - {name: is_unlimited, label: "无限制", type: number}
+    sql: |
+      WITH spans AS (
+        SELECT i.level, i.subtree, i.uid, i.upid, p.name AS process_name, i.track_id,
+          MAX(i.ts, COALESCE(${start_ts}, trace_start()), COALESCE(p.start_ts, trace_start())) AS lo,
+          MIN(i.ts + i.dur, COALESCE(${end_ts}, trace_end()), COALESCE(p.end_ts, trace_end())) AS hi,
+          i.key AS counter_key, i.value
+        FROM android_memcg_intervals i LEFT JOIN process p USING (upid)
+        WHERE ('${process_name}' = '' OR (i.level = 'process' AND p.name = '${process_name}'))
+          AND (i.key IN ('current', 'peak', 'min', 'low', 'high', 'max', 'swap.current', 'swap.peak',
+                         'swap.high', 'swap.max', 'zswap.current', 'zswap.max', 'stat.anon', 'stat.file')
+               OR i.key GLOB 'events.*' OR i.key GLOB 'swap.events.*')
+      )
+      SELECT level, subtree, uid, upid, process_name, track_id,
+        lo AS start_ts, hi - lo AS dur_ns, counter_key,
+        -- Only the stdlib +infinity sentinel exceeds the uint64 sample domain.
+        IIF(value > 18446744073709551615.0, NULL, value) AS value,
+        CASE WHEN counter_key GLOB 'events.*' OR counter_key GLOB 'swap.events.*'
+             THEN 'count' ELSE 'bytes' END AS unit,
+        value > 18446744073709551615.0 AS is_unlimited
+      FROM spans WHERE hi > lo
+      ORDER BY lo, track_id
+      LIMIT MIN(MAX(COALESCE(${max_rows|100}, 100), 1), 500)
+    save_as: memory_intervals
+
+output:
+  format: structured

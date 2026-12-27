@@ -190,12 +190,7 @@ function runArchiveCommandQuiet(
   return stdout;
 }
 
-const FRONTEND_TOP_LEVEL_SYNTAQLITE_ASSETS = [
-  'assets/syntaqlite-perfetto.wasm',
-  'assets/syntaqlite-runtime.js',
-  'assets/syntaqlite-runtime.wasm',
-  'assets/syntaqlite-sqlite.wasm',
-];
+const {syntaqliteAssets} = require('./frontend-static-assets.json');
 
 const FRONTEND_VERSIONED_REQUIRED_ASSETS = [
   'manifest.json',
@@ -206,9 +201,7 @@ const FRONTEND_VERSIONED_REQUIRED_ASSETS = [
   'trace_processor_memory64.wasm',
   'traceconv.wasm',
   'stdlib_docs.json',
-  'syntaqlite-runtime.js',
-  'syntaqlite-runtime.wasm',
-  'syntaqlite-sqlite.wasm',
+  ...syntaqliteAssets,
 ];
 
 function usage() {
@@ -1148,9 +1141,13 @@ function main() {
     );
   }
 
-  for (const rel of FRONTEND_TOP_LEVEL_SYNTAQLITE_ASSETS) {
+  for (const rel of syntaqliteAssets) {
     const entry = assertEntryExists(entries, packageName, `${frontendRoot}/${rel}`);
     assertExtractedEntryNonEmpty(extractedRoot, entry);
+    assert(
+      sha256Resource(readExtractedBuffer(extractedRoot, entry)) === frontendManifestResources[rel],
+      `Syntaqlite asset does not match the versioned manifest: ${entry}`,
+    );
   }
 
   for (const rel of FRONTEND_VERSIONED_REQUIRED_ASSETS) {

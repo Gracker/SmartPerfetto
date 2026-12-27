@@ -204,6 +204,8 @@ invoke_skill("app_process_starts_summary")
 invoke_skill("battery_drain_attribution", { package: "<包名>" })
 ```
 
+电池时间线的 energy_counter_uwh 是整机剩余能量（μWh），缺值保留未知。只在同一连续放电区间比较样本，不当作单应用或单条 rail 耗电。
+
 需要拆开看时再调用：
 ```
 invoke_skill("battery_drain_rate_summary")

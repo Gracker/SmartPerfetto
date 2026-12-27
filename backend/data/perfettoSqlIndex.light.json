@@ -1,7 +1,7 @@
 {
   "version": "2.0",
-  "generatedAt": "2026-12-09T23:53:08.589018",
-  "generatedFrom": "29152f8a351a694abdb6c67cda65084d319b808a",
+  "generatedAt": "2026-12-28T00:00:33.513412",
+  "generatedFrom": "7e86efa66417f88aac4d9d92ad495165ffbe1b42",
   "source": "perfetto/src/trace_processor/perfetto_sql/stdlib",
   "templates": [
     {
@@ -5274,10 +5274,6 @@
           "type": "UNKNOWN"
         },
         {
-          "name": "original_ts",
-          "type": "UNKNOWN"
-        },
-        {
           "name": "dur",
           "type": "UNKNOWN"
         },
@@ -5286,15 +5282,28 @@
           "type": "UNKNOWN"
         },
         {
-          "name": "name_int",
-          "type": "UNKNOWN"
-        },
-        {
           "name": "type",
           "type": "UNKNOWN"
         },
         {
           "name": "held_dur",
+          "type": "UNKNOWN"
+        }
+      ]
+    },
+    {
+      "id": "stdlib.android._android_kernel_wakelocks_poll_awake",
+      "name": "_android_kernel_wakelocks_poll_awake",
+      "category": "android",
+      "type": "table",
+      "description": "Compute awake duration once per distinct (ts, dur) poll window rather than span-joining every wakelock track against android_suspend_state.",
+      "columns": [
+        {
+          "name": "ts",
+          "type": "UNKNOWN"
+        },
+        {
+          "name": "p",
           "type": "UNKNOWN"
         }
       ]
@@ -6221,6 +6230,13 @@
       "category": "android",
       "type": "table",
       "description": "Android Low-Memory Kill (LMK) events"
+    },
+    {
+      "id": "stdlib.android.android_memcg_intervals",
+      "name": "android_memcg_intervals",
+      "category": "android",
+      "type": "table",
+      "description": "The memory cgroup (memcg) values recorded by the `linux.cgroup` data source, as intervals: each value holds until the next value of its counter track. One counter track per cgroup and value, for the cgroups of processes (`{apps,system}/uid_<uid>/pid_<pid>`), of uids (`{apps,system}/uid_<uid>`) and the top-level `apps` and `system` cgroups. Limits set to \"max\" (no limit) are +inf. The last value of a track lasts until the end of the trace, including for cgroups of processes that ended."
     },
     {
       "id": "stdlib.android.android_process_memory_intervals",
@@ -7685,63 +7701,16 @@
           "type": "UNKNOWN"
         },
         {
+          "name": "dur",
+          "type": "UNKNOWN"
+        },
+        {
           "name": "name",
           "type": "UNKNOWN"
         },
         {
           "name": "track_id",
           "type": "UNKNOWN"
-        }
-      ]
-    },
-    {
-      "id": "stdlib.android._startup_indicator_slice_count",
-      "name": "_startup_indicator_slice_count",
-      "category": "android",
-      "type": "function",
-      "description": "Function: _startup_indicator_slice_count",
-      "columns": [
-        {
-          "name": "slice_id",
-          "type": "JOINID(slice.id)"
-        },
-        {
-          "name": "slice_name",
-          "type": "STRING"
-        },
-        {
-          "name": "slice_ts",
-          "type": "TIMESTAMP"
-        },
-        {
-          "name": "slice_dur",
-          "type": "DURATION"
-        },
-        {
-          "name": "thread_name",
-          "type": "STRING"
-        },
-        {
-          "name": "tid",
-          "type": "LONG"
-        },
-        {
-          "name": "arg_set_id",
-          "type": "ARGSETID"
-        }
-      ],
-      "params": [
-        {
-          "name": "start_ts",
-          "type": "TIMESTAMP"
-        },
-        {
-          "name": "end_ts",
-          "type": "TIMESTAMP"
-        },
-        {
-          "name": "utid",
-          "type": "JOINID(thread.id)"
         }
       ]
     },
@@ -9374,82 +9343,6 @@
         {
           "name": "presented_in_frame_id",
           "type": "UNKNOWN"
-        },
-        {
-          "name": "is_inertial",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "is_first_scroll_update_in_scroll",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "generation_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "touch_move_received_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "touch_move_received_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "touch_move_processed_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "touch_move_processed_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "scroll_update_created_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "browser_utid",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "scroll_update_created_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "scroll_update_created_end_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_dispatch_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_dispatch_task_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_dispatch_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_dispatch_end_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_utid",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_coalesced_input_handled_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_coalesced_input_handled_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_coalesced_input_handled_end_ts",
-          "type": "UNKNOWN"
         }
       ]
     },
@@ -9469,118 +9362,6 @@
       "columns": [
         {
           "name": "id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "vsync_interval_ms",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_resample_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_resample_task_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_resample_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_receive_begin_frame_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_receive_begin_frame_task_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_receive_begin_frame_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_generate_compositor_frame_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_generate_compositor_frame_task_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_generate_compositor_frame_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_submit_compositor_frame_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_submit_compositor_frame_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "compositor_submit_compositor_frame_end_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_receive_compositor_frame_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_receive_compositor_frame_task_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_receive_compositor_frame_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_receive_compositor_frame_end_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_compositor_utid",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_draw_and_swap_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_draw_and_swap_task_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_draw_and_swap_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_send_buffer_swap_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_send_buffer_swap_end_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_swap_buffers_slice_id",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_swap_buffers_task_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_swap_buffers_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_swap_buffers_end_ts",
-          "type": "UNKNOWN"
-        },
-        {
-          "name": "viz_gpu_thread_utid",
           "type": "UNKNOWN"
         }
       ]
@@ -16888,6 +16669,10 @@
         {
           "name": "location",
           "type": "STRING"
+        },
+        {
+          "name": "upid",
+          "type": "JOINID(process.id)"
         }
       ]
     },
@@ -18844,6 +18629,61 @@
         {
           "name": "api",
           "type": "STRING"
+        }
+      ]
+    },
+    {
+      "id": "stdlib.std.gpu_graph",
+      "name": "gpu_graph",
+      "category": "std",
+      "type": "view",
+      "description": "Reusable GPU execution graphs (e.g. CUDA/HIP graphs, SYCL command graphs, D3D12 work graphs, or compiled accelerator DAGs), populated from InternedGpuGraph.",
+      "columns": [
+        {
+          "name": "id",
+          "type": "ID"
+        },
+        {
+          "name": "name",
+          "type": "STRING"
+        },
+        {
+          "name": "arg_set_id",
+          "type": "ARGSETID"
+        }
+      ]
+    },
+    {
+      "id": "stdlib.std.gpu_graph_node",
+      "name": "gpu_graph_node",
+      "category": "std",
+      "type": "view",
+      "description": "Static nodes belonging to a GPU execution graph, populated from InternedGpuGraphNode. Includes both nodes executed as GpuRenderStageEvent slices (joined via gpu_slice.graph_node_id) and non-GPU structural nodes (such as barriers, event syncs, or host callbacks).",
+      "columns": [
+        {
+          "name": "id",
+          "type": "ID"
+        },
+        {
+          "name": "graph_id",
+          "type": "JOINID(gpu_graph.id)"
+        }
+      ]
+    },
+    {
+      "id": "stdlib.std.gpu_graph_edge",
+      "name": "gpu_graph_edge",
+      "category": "std",
+      "type": "view",
+      "description": "Directed DAG dependency edges between GPU execution graph nodes, populated from InternedGpuGraphNode.dependency_edges. Uses source_node_id and dest_node_id so it can be passed directly to graphs.search macros.",
+      "columns": [
+        {
+          "name": "id",
+          "type": "ID"
+        },
+        {
+          "name": "source_node_id",
+          "type": "JOINID(gpu_graph_node.id)"
         }
       ]
     },

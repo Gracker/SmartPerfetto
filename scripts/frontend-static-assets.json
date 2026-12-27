@@ -4,7 +4,12 @@
     {"file": "assistant-flamegraph.css", "tag": "<link rel=\"stylesheet\" href=\"/assistant-flamegraph.css\">"},
     {"file": "assistant-flamegraph.js", "tag": "<script defer src=\"/assistant-flamegraph.js\"></script>"}
   ],
-  "retired": ["assistant-critical-path.js"],
+  "retired": ["assistant-critical-path.js", "assets/syntaqlite-sqlite.wasm"],
+  "syntaqliteAssets": [
+    "assets/syntaqlite-perfetto.wasm",
+    "assets/syntaqlite-runtime.js",
+    "assets/syntaqlite-runtime.wasm"
+  ],
   "pluginOwnedStylePrefixes": ["sp-critical-path"],
   "buildEntries": [".gitignore", "assets", "index.html", "server.js", "service_worker.js"]
 }

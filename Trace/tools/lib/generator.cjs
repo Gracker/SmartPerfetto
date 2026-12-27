@@ -58,7 +58,7 @@ const BATTERY_STATS_EVENTS = new Set(['longwake']);
 const ACTOR_ID_TOKEN = /\{(pid|tid):([^}]*)\}/g;
 const SUPPORTED_SIGNAL_TYPES = new Set([
   'atrace-slice', 'atrace-counter', 'atrace-async-slice', 'atrace-async-track-slice',
-  'sched-running', 'sched-switch', 'sched-waking', 'process-stats', 'battery-counters', 'power-rail',
+  'sched-running', 'sched-switch', 'sched-waking', 'process-stats', 'memcg-stats', 'battery-counters', 'power-rail',
   'gpu-work-period', 'gpu-compute-kernel', 'gpu-frequency', 'gpu-memory-total', 'gpu-power-state',
   'cpu-frequency', 'cpu-frequency-limits', 'cpu-idle', 'thermal-temperature', 'cdev-update',
   'irq-span', 'frame-timeline', 'lmk-kill',
@@ -1217,6 +1217,23 @@ function encodeScenarioOverlay(repoRoot, scenario, options) {
           }],
         },
       });
+    } else if (signal.type === 'memcg-stats') {
+      const process = identities.processDefinitions.get(signal.process);
+      if (!process) throw new Error(`signal references unknown process ${signal.process}`);
+      const current = nonNegativeSafeInteger(signal.current_bytes, 'memcg-stats current_bytes');
+      const high = signal.high_bytes === 'max'
+        ? '18446744073709551615'
+        : nonNegativeSafeInteger(signal.high_bytes, 'memcg-stats high_bytes');
+      const highEvents = nonNegativeSafeInteger(signal.high_events, 'memcg-stats high_events');
+      dataPackets.push({
+        timestamp,
+        memcgStats: {
+          cgroup: [{
+            androidGroup: 'GROUP_APPS', uid: process.uid, pid: process.pid,
+            current, high, eventsLocal: {high: highEvents},
+          }],
+        },
+      });
     } else if (signal.type === 'battery-counters') {
       const battery = {};
       if (signal.capacity_percent !== undefined) battery.capacityPercent = finiteNumber(signal.capacity_percent, 'battery capacity_percent');
@@ -1269,6 +1286,12 @@ function encodeScenarioOverlay(repoRoot, scenario, options) {
       const process = identities.processDefinitions.get(signal.process);
       if (!process) throw new Error(`signal references unknown process ${signal.process}`);
       const compute = validateGpuComputeKernel(signal, process, index);
+      const graph = signal.graph_name === undefined ? undefined : {
+        iid: compute.eventId,
+        name: nonEmptyString(signal.graph_name, 'gpu-compute-kernel graph_name'),
+      };
+      const logicalQueueId = signal.logical_queue_id === undefined ? undefined :
+        positiveUint64String(signal.logical_queue_id, 'gpu-compute-kernel logical_queue_id');
       dataPackets.push({
         timestamp,
         internedData: {
@@ -1276,6 +1299,14 @@ function encodeScenarioOverlay(repoRoot, scenario, options) {
           gpuSpecifications: [compute.queueSpecification, compute.stageSpecification],
           [GPU_COMPUTE_KERNELS_EXTENSION]: [compute.computeKernel],
           [GPU_COMPUTE_ARG_NAMES_EXTENSION]: compute.computeArgNames,
+          ...(graph && {
+            '.perfetto.protos.GpuInternedData.gpuGraphs': [graph],
+            '.perfetto.protos.GpuInternedData.gpuGraphNodes': [
+              {iid: graph.iid, graphIid: graph.iid, name: 'Barrier'},
+              {iid: graph.iid + 1, graphIid: graph.iid, name: signal.kernel,
+                dependencyEdges: [{nodeIid: graph.iid}]},
+            ],
+          }),
         },
       });
       dataPackets.push({
@@ -1289,6 +1320,8 @@ function encodeScenarioOverlay(repoRoot, scenario, options) {
           context: compute.context,
           kernelIid: compute.kernelIid,
           launch: compute.launch,
+          ...(graph && {graphNodeIid: graph.iid + 1}),
+          ...(logicalQueueId !== undefined && {logicalQueueId}),
         },
       });
     } else if (signal.type === 'gpu-frequency') {

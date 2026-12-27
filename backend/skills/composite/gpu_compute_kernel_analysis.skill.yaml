@@ -3,21 +3,21 @@
 # This file is part of SmartPerfetto. See LICENSE for details.
 
 name: gpu_compute_kernel_analysis
-version: "1.0"
+version: "1.1"
 type: composite
 category: gpu
 tier: B
 
 meta:
   display_name: "GPU Compute Kernel Analysis"
-  description: "Vendor-neutral GPU compute kernel timing and producer-provided launch configuration evidence"
+  description: "Vendor-neutral GPU compute kernel timing with producer launch configuration, process-scoped logical queues and graph dependencies"
   icon: "memory"
   tags: [gpu, compute, kernel, launch, workgroup, upstream]
 
 triggers:
   keywords:
-    zh: [GPU compute, 计算内核, workgroup, grid size, 启动配置]
-    en: [gpu compute, compute kernel, workgroup, grid size, launch configuration]
+    zh: [GPU compute, 计算内核, workgroup, grid size, 启动配置, GPU 执行图, 逻辑队列]
+    en: [gpu compute, compute kernel, workgroup, grid size, launch configuration, GPU graph, logical queue]
   patterns:
     - ".*(GPU|gpu).*(compute|kernel|workgroup|grid).*"
     - ".*(计算内核|启动配置|工作组).*"
@@ -25,6 +25,7 @@ triggers:
 prerequisites:
   modules:
     - prelude.after_eof.events
+    - std.gpu.graph
   required_tables:
     - gpu_slice
     - gpu_track
@@ -269,6 +270,69 @@ steps:
       LIMIT (SELECT max_rows FROM input)
     save_as: launch_configuration
 
+  - id: graph_capability
+    type: atomic
+    name: "GPU execution metadata availability"
+    display:
+      level: detail
+      layer: overview
+      title: "GPU Graph and Logical Queue Support"
+      columns:
+        - {name: status, label: "Status", type: string}
+    sql: |
+      SELECT CASE
+        WHEN (SELECT COUNT(*) FROM pragma_table_info('gpu_slice')
+              WHERE name IN ('logical_queue_id', 'graph_node_id', 'upid')) < 3
+          OR (SELECT COUNT(*) FROM sqlite_master
+              WHERE name IN ('gpu_graph', 'gpu_graph_node', 'gpu_graph_edge')) < 3
+          THEN 'runtime_lacks_gpu_execution_metadata'
+        ELSE 'runtime_supported'
+      END AS status
+    save_as: graph_capability
+
+  - id: execution_metadata
+    type: atomic
+    name: "Executed graph nodes and process-scoped logical queues"
+    condition: "graph_capability.data[0]?.status === 'runtime_supported' && data_check.data[0]?.compute_rows > 0"
+    display:
+      level: detail
+      layer: list
+      title: "GPU Compute Execution Metadata"
+      columns:
+        - {name: launch_id, label: "Launch", type: number}
+        - {name: slice_id, label: "Slice", type: number}
+        - {name: upid, label: "UPID", type: number}
+        - {name: logical_queue_id, label: "Logical Queue", type: string}
+        - {name: graph_id, label: "Graph ID", type: number}
+        - {name: graph_name, label: "Graph", type: string}
+        - {name: node_id, label: "Node ID", type: number}
+        - {name: node_name, label: "Node", type: string}
+        - {name: incoming_edges, label: "Static incoming edges", type: number}
+    sql: |
+      WITH launches AS (
+        SELECT ROW_NUMBER() OVER (ORDER BY s.ts, s.id) AS launch_id,
+          s.id AS slice_id, s.upid, CAST(s.logical_queue_id AS TEXT) AS logical_queue_id,
+          s.graph_node_id
+        FROM gpu_slice s JOIN gpu_track t ON s.track_id = t.id
+        WHERE s.render_stage_category = 2 AND s.dur > 0
+          AND (${start_ts} IS NULL OR s.ts >= ${start_ts})
+          AND (${end_ts} IS NULL OR s.ts < ${end_ts})
+          AND (${ugpu} IS NULL OR IFNULL(EXTRACT_ARG(t.dimension_arg_set_id, 'ugpu'), 0) = ${ugpu})
+      ), edges AS (
+        SELECT dest_node_id, COUNT(*) AS n FROM gpu_graph_edge GROUP BY dest_node_id
+      )
+      SELECT l.launch_id, l.slice_id, l.upid, l.logical_queue_id,
+        g.id AS graph_id, g.name AS graph_name, n.id AS node_id, n.name AS node_name,
+        IIF(n.id IS NULL, NULL, COALESCE(e.n, 0)) AS incoming_edges
+      FROM launches l
+      LEFT JOIN gpu_graph_node n ON n.id = l.graph_node_id
+      LEFT JOIN gpu_graph g ON g.id = n.graph_id
+      LEFT JOIN edges e ON e.dest_node_id = n.id
+      WHERE l.logical_queue_id IS NOT NULL OR l.graph_node_id IS NOT NULL
+      ORDER BY l.launch_id
+      LIMIT MIN(MAX(COALESCE(${max_rows|50}, 50), 1), 200)
+    save_as: execution_metadata
+
   - id: no_compute_contract
     type: atomic
     name: "No GPU compute kernels"
@@ -320,5 +384,7 @@ output:
       description: "Positive-duration vendor-neutral GPU compute kernel timing evidence"
     - name: launch_configuration
       description: "Producer-provided grid, workgroup, register, shared-memory, barrier, and wave arguments"
+    - name: execution_metadata
+      description: "Match launch_id in the same window and GPU filter. Static dependencies do not prove wait time. Missing queue or node metadata stays null."
     - name: limitation_contract
       description: "Explicit distinction between absent kernels and omitted launch metadata"

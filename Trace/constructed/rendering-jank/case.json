@@ -50,7 +50,7 @@
     "generator_version": 1,
     "seed": "rendering-jank-v1",
     "output": "Trace/.generated/constructed/rendering-jank/trace.pftrace",
-    "runtime_revision": "29152f8a351a694abdb6c67cda65084d319b808a"
+    "runtime_revision": "7e86efa66417f88aac4d9d92ad495165ffbe1b42"
   },
   "coverage": {
     "skills": [

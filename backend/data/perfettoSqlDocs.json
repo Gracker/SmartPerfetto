@@ -1,20 +1,20 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-09T15:53:07.738Z",
-  "generatedFrom": "29152f8a351a694abdb6c67cda65084d319b808a",
-  "sourceDocs": "git:29152f8a351a694abdb6c67cda65084d319b808a:src/trace_processor/perfetto_sql/stdlib",
+  "generatedAt": "2026-12-27T16:00:33.182Z",
+  "generatedFrom": "7e86efa66417f88aac4d9d92ad495165ffbe1b42",
+  "sourceDocs": "git:7e86efa66417f88aac4d9d92ad495165ffbe1b42:src/trace_processor/perfetto_sql/stdlib",
   "sourceDocsMode": "runtime-revision-source-generator",
   "pfsqlLineage": {
     "status": "unavailable"
   },
   "stats": {
-    "moduleCount": 273,
-    "entryCount": 490,
+    "moduleCount": 275,
+    "entryCount": 494,
     "byType": {
       "function": 72,
-      "table": 210,
+      "table": 211,
       "table_function": 31,
-      "view": 156,
+      "view": 159,
       "macro": 21
     }
   },
@@ -1727,6 +1727,24 @@
         "counters.intervals",
         "slices.with_context",
         "std.thread.with_context"
+      ]
+    },
+    {
+      "package": "android",
+      "module": "android.memory.memcg",
+      "moduleDoc": "",
+      "tags": [],
+      "includes": [
+        "counters.intervals"
+      ],
+      "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/memory/memcg.sql",
+      "missingIncludes": [],
+      "errors": [],
+      "symbols": [
+        "android_memcg_intervals"
+      ],
+      "transitiveIncludes": [
+        "counters.intervals"
       ]
     },
     {
@@ -4931,6 +4949,22 @@
       "errors": [],
       "symbols": [
         "gpu_context"
+      ],
+      "transitiveIncludes": []
+    },
+    {
+      "package": "std",
+      "module": "std.gpu.graph",
+      "moduleDoc": "",
+      "tags": [],
+      "includes": [],
+      "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/std/gpu/graph.sql",
+      "missingIncludes": [],
+      "errors": [],
+      "symbols": [
+        "gpu_graph",
+        "gpu_graph_edge",
+        "gpu_graph_node"
       ],
       "transitiveIncludes": []
     },
@@ -14401,6 +14435,90 @@
       ]
     },
     {
+      "id": "stdlib.android.memory.memcg.android_memcg_intervals",
+      "name": "android_memcg_intervals",
+      "type": "table",
+      "category": "android",
+      "subcategory": "memory.memcg",
+      "module": "android.memory.memcg",
+      "package": "android",
+      "description": "The memory cgroup (memcg) values recorded by the `linux.cgroup` data source, as intervals: each value holds until the next value of its counter track",
+      "fullDescription": "The memory cgroup (memcg) values recorded by the `linux.cgroup` data source, as intervals: each value holds until the next value of its counter track. One counter track per cgroup and value, for the cgroups of processes (`{apps,system}/uid_<uid>/pid_<pid>`), of uids (`{apps,system}/uid_<uid>`) and the top-level `apps` and `system` cgroups. Limits set to \"max\" (no limit) are +inf. The last value of a track lasts until the end of the trace, including for cgroups of processes that ended.",
+      "visibility": "public",
+      "tags": [],
+      "include": "INCLUDE PERFETTO MODULE android.memory.memcg;",
+      "moduleIncludes": [
+        "counters.intervals"
+      ],
+      "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/memory/memcg.sql",
+      "columns": [
+        {
+          "name": "id",
+          "type": "ID(counter.id)",
+          "description": "Id of the counter value at the start of the interval.",
+          "table": "counter",
+          "column": "id"
+        },
+        {
+          "name": "ts",
+          "type": "TIMESTAMP",
+          "description": "Start of the interval."
+        },
+        {
+          "name": "dur",
+          "type": "DURATION",
+          "description": "Duration of the interval."
+        },
+        {
+          "name": "track_id",
+          "type": "JOINID(track.id)",
+          "description": "Id of the counter track.",
+          "table": "track",
+          "column": "id"
+        },
+        {
+          "name": "level",
+          "type": "STRING",
+          "description": "Level of the cgroup in the hierarchy: 'process' (`pid_<pid>`), 'uid' (`uid_<uid>`) or 'top' (`apps` or `system`)."
+        },
+        {
+          "name": "subtree",
+          "type": "STRING",
+          "description": "The top-level cgroup ('apps' or 'system') that the cgroup is, or is under."
+        },
+        {
+          "name": "uid",
+          "type": "LONG",
+          "description": "The uid of the cgroup, or of its parent for a process. NULL for the top-level cgroups."
+        },
+        {
+          "name": "upid",
+          "type": "JOINID(process.id)",
+          "description": "The process of the cgroup. NULL unless `level` is 'process'.",
+          "table": "process",
+          "column": "id"
+        },
+        {
+          "name": "key",
+          "type": "STRING",
+          "description": "The memcg value: the name of the file without the `memory.` prefix, followed by the key of the line for files with several values (e.g. `current`, `high`, `stat.anon`, `events.local.high`)."
+        },
+        {
+          "name": "value",
+          "type": "DOUBLE",
+          "description": "The value during the interval: bytes for sizes and limits, cumulative count for events. +inf for a limit set to \"max\"."
+        },
+        {
+          "name": "delta_value",
+          "type": "DOUBLE",
+          "description": "Difference to the previous value of the track. NULL for the first value of a track. For limits: +inf when the limit becomes \"max\", -inf when it stops being \"max\", and NULL between two \"max\" values."
+        }
+      ],
+      "transitiveIncludes": [
+        "counters.intervals"
+      ]
+    },
+    {
       "id": "stdlib.android.memory.dmabuf.android_memory_cumulative_dmabuf",
       "name": "android_memory_cumulative_dmabuf",
       "type": "table",
@@ -16659,6 +16777,21 @@
           "name": "startup_type",
           "type": "STRING",
           "description": "Type of the startup."
+        },
+        {
+          "name": "bind_application_dur",
+          "type": "DURATION",
+          "description": "Total duration of `bindApplication` slices on the main thread during startup. NULL if no `bindApplication` slice with positive duration occurred."
+        },
+        {
+          "name": "activity_start_dur",
+          "type": "DURATION",
+          "description": "Total duration of `activityStart` slices on the main thread during startup. NULL if no `activityStart` slice with positive duration occurred."
+        },
+        {
+          "name": "activity_resume_dur",
+          "type": "DURATION",
+          "description": "Total duration of `activityResume` slices on the main thread during startup. NULL if no `activityResume` slice with positive duration occurred."
         }
       ],
       "transitiveIncludes": [
@@ -19222,6 +19355,13 @@
           "description": "Perfetto track this slice is found on."
         },
         {
+          "name": "upid",
+          "type": "JOINID(process.id)",
+          "description": "Unique process ID of the process that emitted this EventLatency slice (typically a renderer process, or the browser process for UI compositor events). NULL if process track metadata is missing from the trace (e.g. due to ring-buffer eviction of the `TrackDescriptor`).",
+          "table": "process",
+          "column": "id"
+        },
+        {
           "name": "vsync_interval_ms",
           "type": "DOUBLE",
           "description": "Vsync interval (in milliseconds)."
@@ -19229,7 +19369,12 @@
         {
           "name": "is_janky_scrolled_frame",
           "type": "BOOL",
-          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric."
+          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric. NULL if the v1 metric did not assign jankiness to this EventLatency (e.g. non-scroll events, unpresented/coalesced/non-damaging scroll updates, scroll starts presented in the same frame, or older Chrome versions)."
+        },
+        {
+          "name": "arrived_in_renderer_compositor_ts",
+          "type": "TIMESTAMP",
+          "description": "Timestamp when the event arrived in the renderer compositor, inferred from the end of `BrowserMainToRendererCompositor` / `GenerationToRendererCompositor` or the start of `RendererCompositorQueueingDelay` / `ArrivedInRendererCompositorToTermination`. NULL if none of those substages are present."
         },
         {
           "name": "buffer_available_timestamp",
@@ -19647,6 +19792,13 @@
           "description": "Perfetto track this slice is found on."
         },
         {
+          "name": "upid",
+          "type": "JOINID(process.id)",
+          "description": "Unique process ID of the renderer process that emitted this EventLatency slice. NULL if process track metadata is missing from the trace (e.g. due to ring-buffer eviction of the `TrackDescriptor`).",
+          "table": "process",
+          "column": "id"
+        },
+        {
           "name": "vsync_interval_ms",
           "type": "DOUBLE",
           "description": "Vsync interval (in milliseconds)."
@@ -19654,7 +19806,12 @@
         {
           "name": "is_janky",
           "type": "BOOL",
-          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric."
+          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric. NULL if the v1 metric did not assign jankiness to this EventLatency (e.g. unpresented/coalesced/non-damaging scroll updates, scroll starts presented in the same frame, or older Chrome versions)."
+        },
+        {
+          "name": "arrived_in_renderer_compositor_ts",
+          "type": "TIMESTAMP",
+          "description": "Timestamp when the event arrived in the renderer compositor, or NULL if unavailable."
         },
         {
           "name": "buffer_available_timestamp",
@@ -21733,7 +21890,7 @@
         {
           "name": "is_janky",
           "type": "BOOL",
-          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric. This comes directly from `perfetto.protos.EventLatency.is_janky_scrolled_frame`."
+          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric. This comes directly from `perfetto.protos.EventLatency.is_janky_scrolled_frame` and is NULL when the v1 metric did not assign jankiness to this EventLatency (e.g. unpresented/coalesced/non-damaging scroll updates, scroll starts presented in the same frame, or older Chrome versions)."
         },
         {
           "name": "is_inertial",
@@ -22037,9 +22194,16 @@
           "description": "Id of the scroll this frame belongs to. Can be joined with `chrome_event_latency.scroll_id`."
         },
         {
+          "name": "upid",
+          "type": "JOINID(process.id)",
+          "description": "Unique process ID of the renderer process that emitted the 'ScrollJankV4' slice. NULL if process track metadata is missing from the trace (e.g. due to ring-buffer eviction of the `TrackDescriptor`).",
+          "table": "process",
+          "column": "id"
+        },
+        {
           "name": "vsync_interval_dur",
           "type": "DURATION",
-          "description": "The VSync interval that this frame was produced for according to the BeginFrameArgs."
+          "description": "The VSync interval that was used to evaluate this frame for scroll jank (see `chrome_scroll_jank_v4_results.vsync_interval`)."
         },
         {
           "name": "is_janky",
@@ -22049,7 +22213,7 @@
         {
           "name": "is_inertial",
           "type": "BOOL",
-          "description": "Whether the corresponding scroll is inertial (fling)."
+          "description": "Whether this frame contains any inertial (fling) scroll updates. For traces recorded before `updates.synthetic.has_inertial_input` was added, synthetic-only fling frames evaluate to FALSE."
         },
         {
           "name": "frame_index_in_scroll",
@@ -22920,6 +23084,20 @@
           "description": "The duration of the slice."
         },
         {
+          "name": "track_id",
+          "type": "JOINID(track.id)",
+          "description": "Perfetto track ID of the 'ScrollJankV4' slice.",
+          "table": "track",
+          "column": "id"
+        },
+        {
+          "name": "upid",
+          "type": "JOINID(process.id)",
+          "description": "Unique process ID of the renderer process that emitted the 'ScrollJankV4' slice. NULL if process track metadata is missing from the trace (e.g. due to ring-buffer eviction of the `TrackDescriptor`).",
+          "table": "process",
+          "column": "id"
+        },
+        {
           "name": "result_id",
           "type": "LONG",
           "description": "ID of this frame's result."
@@ -22995,6 +23173,11 @@
           "description": "The begin frame timestamp of the first synthetic scroll update included (coalesced) in this frame. NULL if this frame contains no synthetic scroll updates. If not NULL, it's less than or equal to `begin_frame_ts`."
         },
         {
+          "name": "synthetic_has_inertial_input",
+          "type": "BOOL",
+          "description": "Whether any synthetic scroll update included in this frame was generated from an inertial input (e.g. a fling). NULL if this frame contains no synthetic scroll updates, or if the trace was recorded before the field was added."
+        },
+        {
           "name": "first_scroll_update_type",
           "type": "STRING",
           "description": "Type of the first scroll update in this frame. Possible values: * 'REAL' * 'SYNTHETIC_WITH_EXTRAPOLATED_INPUT_GENERATION_TIMESTAMP' * 'SYNTHETIC_WITHOUT_EXTRAPOLATED_INPUT_GENERATION_TIMESTAMP' The first scroll update is decided as follows: * For real scroll updates, we consider their actual input generation timestamp. * For synthetic scroll updates, we extrapolate their input generation timestamp based on the input generation → begin frame duration of the most recent real scroll update UNLESS ANY of the following holds (in which case we DON'T extrapolate input generation timestamps for synthetic scroll updates in this frame): * This frame is janky. * All frames since the beginning of the scroll up to and including the previous frame have contained only synthetic scroll updates. * The most recent janky frame contained only synthetic scroll updates and all frames since then up to and including the previous frame have contained only synthetic scroll updates. If, based on the above rules, the scroll update with the earliest input generation timestamp is a real scroll update, then this frame's type is 'REAL'. If the scroll update with the earliest input generation timestamp is a synthetic scroll update, then this frame's type is 'SYNTHETIC_WITH_EXTRAPOLATED_INPUT_GENERATION_TIMESTAMP'. If this frame contains only synthetic scroll updates but it wasn't possible to extrapolate their input generation timestamp (for any of the reasons listed above), then this frame's type is 'SYNTHETIC_WITHOUT_EXTRAPOLATED_INPUT_GENERATION_TIMESTAMP'."
@@ -23005,6 +23188,11 @@
           "description": "Trace ID of the first scroll update included in this frame. * If `first_scroll_update_type` is 'REAL', then `first_event_latency_id` is equal to `real_first_event_latency_id`. * If `first_scroll_update_type` is 'SYNTHETIC_WITH_EXTRAPOLATED_INPUT_GENERATION_TIMESTAMP' or 'SYNTHETIC_WITHOUT_EXTRAPOLATED_INPUT_GENERATION_TIMESTAMP', then `first_event_latency_id` equal to `synthetic_first_event_latency_id`. Can be joined with `chrome_event_latencies.scroll_update_id`."
         },
         {
+          "name": "scroll_begin_arrival_us",
+          "type": "LONG",
+          "description": "The timestamp (in microseconds) of when the scroll begin event which started the scroll containing this frame's scroll updates arrived in the renderer compositor. Zero if those updates arrived before any scroll begin. NULL if the trace was recorded before the field was added. This value effectively serves as the ID of the scroll that this frame belongs to and can be joined with `EventLatency.scroll_begin_arrival_us`. Note: Intentionally typed as `LONG` (in microseconds) rather than `TIMESTAMP` because it is recorded as a raw integer in Chrome's `base::TimeTicks` clock domain (`CLOCK_MONOTONIC` on Android/Linux/ChromeOS/Fuchsia; `CLOCK_BOOTTIME` on macOS/Windows), not Perfetto's trace-time nanosecond domain (typically `CLOCK_BOOTTIME` on Android/Linux, which diverges from `CLOCK_MONOTONIC` after suspend). Do not compare it directly against `TIMESTAMP` columns such as `ts` or `begin_frame_ts`."
+        },
+        {
           "name": "damage_type",
           "type": "STRING",
           "description": "Type of scroll damage in this frame. Possible values: * 'DAMAGING' * 'NON_DAMAGING_WITH_EXTRAPOLATED_PRESENTATION_TIMESTAMP' * 'NON_DAMAGING_WITHOUT_EXTRAPOLATED_PRESENTATION_TIMESTAMP' A frame F is non-damaging if the following conditions are BOTH true: 1. All scroll updates in F are non-damaging. A scroll update is non-damaging if it didn't cause a frame update and/or didn't change the scroll offset. 2. All frames between (both ends exclusive): a. the last frame presented by Chrome before F and b. F are non-damaging. If this frame is damaging, its type is 'DAMAGING'. If this frame is non-damaging and its presentation timestamp could be extrapolated based on the begin frame → presentation duration of the most recent damaging frame, its type is 'NON_DAMAGING_WITH_EXTRAPOLATED_PRESENTATION_TIMESTAMP'. If this frame is non-damaging and its presentation timestamp couldn't be extrapolated for ANY of the reasons below, its type is 'NON_DAMAGING_WITHOUT_EXTRAPOLATED_PRESENTATION_TIMESTAMP': * This frame is janky and non-damaging. * All frames since the beginning of the scroll up to and including this frame have been non-damaging. * The most recent janky frame was non-damaging and all frames since then up to and including the this frame have been non-damaging. Note: The `first_scroll_update_type` and `damage_type` columns are orthogonal. The former depends on whether the frame is synthetic (only contains synthetic scroll updates). The latter depends on whether the frame is damaging. For example: * If a frame is synthetic and damaging, it will[1] have an extrapolated input generation timestamp. * If a frame is real and non-damaging, it will[1] have an extrapolated presentation timestamp. * If a frame is both synthetic and damaging, it will[1] have both timestamps extrapolated. [1] As long as there's Chrome past performance to extrapolate based on."
@@ -23012,7 +23200,12 @@
         {
           "name": "vsync_interval",
           "type": "DURATION",
-          "description": "The VSync interval that this frame was produced for according to the BeginFrameArgs."
+          "description": "The VSync interval that was used to evaluate this frame for scroll jank. See `vsync_interval_type`. In older Chrome versions (before `vsync_interval_type` was added), this was always the interval from `BeginFrameArgs`, even when the metric used a deadline-derived interval from the previous frame."
+        },
+        {
+          "name": "vsync_interval_type",
+          "type": "STRING",
+          "description": "The type of the VSync interval that was used to evaluate this frame for scroll jank. Possible values: * 'CURRENT_OS_PROVIDED': VSync interval that the OS provided to Chrome for the current frame (or most recently before the current frame), used because neither the previous frame nor the current frame had a deadline-derived VSync interval. * 'PREVIOUS_DEADLINE_DERIVED': VSync interval which Chrome derived from possible deadlines for the previous frame, used because only the previous frame had a deadline-derived VSync interval (but the current frame did not, which is very unlikely in practice). In Chrome M154-M160, the previous frame's deadline-derived interval was always used regardless of the current frame's interval. * 'CURRENT_DEADLINE_DERIVED': VSync interval which Chrome derived from possible deadlines for the current frame, used because only the current frame had a deadline-derived VSync interval (e.g. the first frame in a scroll). * 'BOTH_DEADLINE_DERIVED_EQUAL': VSync interval which Chrome derived from possible deadlines for both the previous and current frames, which were equal. * 'BOTH_DEADLINE_DERIVED_PREVIOUS_GREATER': VSync interval which Chrome derived from possible deadlines for the previous frame, used because both the previous and current frames had a deadline-derived VSync interval and the previous frame's was strictly greater (e.g. a refresh rate increase). * 'BOTH_DEADLINE_DERIVED_CURRENT_GREATER': VSync interval which Chrome derived from possible deadlines for the current frame, used because both the previous and current frames had a deadline-derived VSync interval and the current frame's was strictly greater (e.g. a refresh rate decrease). NULL if the trace was recorded before the field was added."
         },
         {
           "name": "begin_frame_ts",
@@ -23181,6 +23374,13 @@
           "name": "display_trace_id",
           "type": "LONG",
           "description": "Id of the aggregated frame this scroll update was presented in."
+        },
+        {
+          "name": "renderer_upid",
+          "type": "JOINID(process.id)",
+          "description": "Unique process ID of the renderer process for this frame, taken from its EventLatency slice or, when EventLatency is absent from the trace, from its renderer compositor pipeline steps. NULL if neither has process metadata in the trace.",
+          "table": "process",
+          "column": "id"
         },
         {
           "name": "vsync_interval_ms",
@@ -23410,6 +23610,13 @@
           "description": "Id of the scroll this scroll update belongs to."
         },
         {
+          "name": "renderer_upid",
+          "type": "JOINID(process.id)",
+          "description": "Unique process ID of the renderer process for this scroll update, taken from its EventLatency slice or, when EventLatency is absent from the trace, from its renderer compositor input pipeline steps. NULL if neither has process metadata in the trace.",
+          "table": "process",
+          "column": "id"
+        },
+        {
           "name": "previous_input_id",
           "type": "LONG",
           "description": "Id (`LatencyInfo.ID`) of the previous input in this scroll."
@@ -23432,7 +23639,7 @@
         {
           "name": "is_janky",
           "type": "BOOL",
-          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric. This comes directly from `perfetto.protos.EventLatency.is_janky_scrolled_frame`."
+          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric. This comes directly from `perfetto.protos.EventLatency.is_janky_scrolled_frame` and is NULL when the v1 metric did not assign jankiness to this EventLatency (e.g. unpresented/coalesced/non-damaging scroll updates, scroll starts presented in the same frame, or older Chrome versions)."
         },
         {
           "name": "is_inertial",
@@ -23844,6 +24051,13 @@
           "description": "Id of the scroll this scroll update belongs to."
         },
         {
+          "name": "renderer_upid",
+          "type": "JOINID(process.id)",
+          "description": "Unique process ID of the renderer process for this scroll update, taken from its EventLatency slice or, when EventLatency is absent from the trace, from its renderer compositor input pipeline steps. NULL if neither has process metadata in the trace.",
+          "table": "process",
+          "column": "id"
+        },
+        {
           "name": "presented_in_frame_id",
           "type": "LONG",
           "description": "Id of the frame that this input was presented in. Can be joined with `chrome_scroll_update_frame_pipeline.id`."
@@ -23856,7 +24070,7 @@
         {
           "name": "is_janky",
           "type": "BOOL",
-          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric. This comes directly from `perfetto.protos.EventLatency.is_janky_scrolled_frame`."
+          "description": "Whether the corresponding frame is janky based on the Event.ScrollJank.DelayedFramesPercentage.FixedWindow metric. This comes directly from `perfetto.protos.EventLatency.is_janky_scrolled_frame` and is NULL when the v1 metric did not assign jankiness to this EventLatency (e.g. unpresented/coalesced/non-damaging scroll updates, scroll starts presented in the same frame, or older Chrome versions)."
         },
         {
           "name": "is_inertial",
@@ -24156,6 +24370,13 @@
           "name": "is_fully_captured",
           "type": "BOOL",
           "description": "Whether the scroll is fully captured in the trace (i.e. did not start or end mid-scroll). For the first scroll in the trace, this requires FIRST_GESTURE_SCROLL_UPDATE to be present; for the last scroll, this requires a corresponding gesture scroll end event to be present."
+        },
+        {
+          "name": "upid",
+          "type": "JOINID(process.id)",
+          "description": "Unique process ID of the renderer process that emitted this scroll's EventLatency slices. NULL if process track metadata is missing from the trace (e.g. due to ring-buffer eviction of the `TrackDescriptor`).",
+          "table": "process",
+          "column": "id"
         }
       ],
       "transitiveIncludes": [
@@ -28585,12 +28806,157 @@
           "name": "gpu_id",
           "type": "LONG",
           "description": "The raw GPU number."
+        },
+        {
+          "name": "counter_id",
+          "type": "LONG",
+          "description": "The id that the producer gave to this counter. Samples refer to a counter through this id. NULL for GPU counter tracks that do not come from a GpuCounterSpec (`gpu_frequency`, `gpu_memory`, and `process_gpu_memory`)."
+        },
+        {
+          "name": "short_description",
+          "type": "STRING",
+          "description": "A short description of this counter, for places where the full description does not fit. NULL if the producer did not set it."
+        },
+        {
+          "name": "value_type",
+          "type": "STRING",
+          "description": "How to read the samples of this counter, as the name of the GpuCounterSpec.ValueType proto enum value (for example VALUE_TYPE_PERCENT). NULL if unset, VALUE_TYPE_UNSPECIFIED, or an unknown enum value."
+        },
+        {
+          "name": "standard_counter",
+          "type": "STRING",
+          "description": "The cross-vendor counter that this counter implements, as the name of the GpuCounterDescriptor.StandardCounter proto enum value (for example STANDARD_COUNTER_ACTIVE_CYCLES). NULL if unset, STANDARD_COUNTER_UNSPECIFIED, or an unknown enum value."
         }
       ],
       "transitiveIncludes": [
         "prelude.after_eof.casts",
         "prelude.after_eof.views"
       ]
+    },
+    {
+      "id": "stdlib.std.gpu.graph.gpu_graph",
+      "name": "gpu_graph",
+      "type": "view",
+      "category": "std",
+      "subcategory": "gpu.graph",
+      "module": "std.gpu.graph",
+      "package": "std",
+      "description": "Reusable GPU execution graphs (e.g",
+      "fullDescription": "Reusable GPU execution graphs (e.g. CUDA/HIP graphs, SYCL command graphs, D3D12 work graphs, or compiled accelerator DAGs), populated from InternedGpuGraph.",
+      "visibility": "public",
+      "tags": [],
+      "include": "INCLUDE PERFETTO MODULE std.gpu.graph;",
+      "moduleIncludes": [],
+      "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/std/gpu/graph.sql",
+      "columns": [
+        {
+          "name": "id",
+          "type": "ID",
+          "description": "Unique id of this GPU execution graph."
+        },
+        {
+          "name": "name",
+          "type": "STRING",
+          "description": "Optional name of the GPU execution graph."
+        },
+        {
+          "name": "arg_set_id",
+          "type": "ARGSETID",
+          "description": "Typed graph attributes from InternedGpuGraph.args."
+        }
+      ],
+      "transitiveIncludes": []
+    },
+    {
+      "id": "stdlib.std.gpu.graph.gpu_graph_edge",
+      "name": "gpu_graph_edge",
+      "type": "view",
+      "category": "std",
+      "subcategory": "gpu.graph",
+      "module": "std.gpu.graph",
+      "package": "std",
+      "description": "Directed DAG dependency edges between GPU execution graph nodes, populated from InternedGpuGraphNode.dependency_edges",
+      "fullDescription": "Directed DAG dependency edges between GPU execution graph nodes, populated from InternedGpuGraphNode.dependency_edges. Uses source_node_id and dest_node_id so it can be passed directly to graphs.search macros.",
+      "visibility": "public",
+      "tags": [],
+      "include": "INCLUDE PERFETTO MODULE std.gpu.graph;",
+      "moduleIncludes": [],
+      "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/std/gpu/graph.sql",
+      "columns": [
+        {
+          "name": "id",
+          "type": "ID",
+          "description": "Unique id of this dependency edge."
+        },
+        {
+          "name": "source_node_id",
+          "type": "JOINID(gpu_graph_node.id)",
+          "description": "Predecessor node that must execute before dest_node_id.",
+          "table": "gpu_graph_node",
+          "column": "id"
+        },
+        {
+          "name": "dest_node_id",
+          "type": "JOINID(gpu_graph_node.id)",
+          "description": "Dependent successor node.",
+          "table": "gpu_graph_node",
+          "column": "id"
+        },
+        {
+          "name": "arg_set_id",
+          "type": "ARGSETID",
+          "description": "Optional typed edge attributes from DependencyEdge.args."
+        }
+      ],
+      "transitiveIncludes": []
+    },
+    {
+      "id": "stdlib.std.gpu.graph.gpu_graph_node",
+      "name": "gpu_graph_node",
+      "type": "view",
+      "category": "std",
+      "subcategory": "gpu.graph",
+      "module": "std.gpu.graph",
+      "package": "std",
+      "description": "Static nodes belonging to a GPU execution graph, populated from InternedGpuGraphNode",
+      "fullDescription": "Static nodes belonging to a GPU execution graph, populated from InternedGpuGraphNode. Includes both nodes executed as GpuRenderStageEvent slices (joined via gpu_slice.graph_node_id) and non-GPU structural nodes (such as barriers, event syncs, or host callbacks).",
+      "visibility": "public",
+      "tags": [],
+      "include": "INCLUDE PERFETTO MODULE std.gpu.graph;",
+      "moduleIncludes": [],
+      "sourcePath": "perfetto/src/trace_processor/perfetto_sql/stdlib/std/gpu/graph.sql",
+      "columns": [
+        {
+          "name": "id",
+          "type": "ID",
+          "description": "Unique id of this graph node."
+        },
+        {
+          "name": "graph_id",
+          "type": "JOINID(gpu_graph.id)",
+          "description": "The GPU execution graph this node belongs to.",
+          "table": "gpu_graph",
+          "column": "id"
+        },
+        {
+          "name": "name",
+          "type": "STRING",
+          "description": "Optional label for the node."
+        },
+        {
+          "name": "subgraph_id",
+          "type": "JOINID(gpu_graph.id)",
+          "description": "Optional nested child graph invoked by this node.",
+          "table": "gpu_graph",
+          "column": "id"
+        },
+        {
+          "name": "arg_set_id",
+          "type": "ARGSETID",
+          "description": "Typed node attributes from InternedGpuGraphNode.args."
+        }
+      ],
+      "transitiveIncludes": []
     },
     {
       "id": "stdlib.prelude.after_eof.events.gpu_slice",
@@ -28716,6 +29082,11 @@
           "description": "The hardware queue id."
         },
         {
+          "name": "logical_queue_id",
+          "type": "LONG",
+          "description": "Producer-defined logical queue id (for example, a CUDA stream), scoped to `upid`. NULL if unset."
+        },
+        {
           "name": "upid",
           "type": "JOINID(process.id)",
           "description": "The id of the process.",
@@ -28731,6 +29102,28 @@
           "name": "render_stage_category",
           "type": "LONG",
           "description": "Render stage category (0=OTHER, 1=GRAPHICS, 2=COMPUTE)."
+        },
+        {
+          "name": "standard_stage",
+          "type": "STRING",
+          "description": "The cross-vendor category of the render stage, as the name of the InternedGpuRenderStageSpecification.StandardStage proto enum value (for example STANDARD_STAGE_RENDER). NULL if unset, STANDARD_STAGE_UNSPECIFIED, or an unknown enum value."
+        },
+        {
+          "name": "parent_stage_id",
+          "type": "JOINID(slice.id)",
+          "description": "The render stage slice that is the parent of this render stage. NULL for a render stage without `parent_event_id` and for a `parent_event_id` that matches no render stage in the trace.",
+          "table": "slice",
+          "column": "id"
+        },
+        {
+          "name": "render_pass_instance_id",
+          "type": "LONG",
+          "description": "The id of the render pass execution that this render stage belongs to. NULL if unset or 0. The id is unique within one submission only, so use it together with `submission_id`. The served command ids of a render stage are the slice args with the flat key `command_instance_ids`."
+        },
+        {
+          "name": "graph_node_id",
+          "type": "LONG",
+          "description": "The static GPU execution graph node (`gpu_graph_node.id` in `std.gpu.graph`) that this render stage executed. NULL if unset or if the referenced `graph_node_iid` was not present in interned data."
         }
       ],
       "transitiveIncludes": [
@@ -33218,6 +33611,13 @@
           "name": "location",
           "type": "STRING",
           "description": "The location of the logpoint."
+        },
+        {
+          "name": "upid",
+          "type": "JOINID(process.id)",
+          "description": "Unique process id of the producer that emitted the log message.",
+          "table": "process",
+          "column": "id"
         }
       ],
       "transitiveIncludes": [
@@ -37848,6 +38248,11 @@
           "description": "Offset within device_memory (in bytes)."
         },
         {
+          "name": "cluster",
+          "type": "STRING",
+          "description": "Usage category cluster."
+        },
+        {
           "name": "scope",
           "type": "STRING",
           "description": "Scope."
@@ -38569,6 +38974,7 @@
     "android_lock_held": "android.lock_held",
     "android_logs": "prelude.after_eof.views",
     "android_mali_gpu_power_state": "android.gpu.mali_power_state",
+    "android_memcg_intervals": "android.memory.memcg",
     "android_memory_cumulative_dmabuf": "android.memory.dmabuf",
     "android_monitor_contention": "android.monitor_contention",
     "android_monitor_contention_chain": "android.monitor_contention",
@@ -38774,6 +39180,9 @@
     "gpu_context": "std.gpu.context",
     "gpu_counter_group": "prelude.after_eof.views",
     "gpu_counter_track": "prelude.after_eof.counters",
+    "gpu_graph": "std.gpu.graph",
+    "gpu_graph_edge": "std.gpu.graph",
+    "gpu_graph_node": "std.gpu.graph",
     "gpu_slice": "prelude.after_eof.events",
     "gpu_track": "prelude.after_eof.tracks",
     "gpu_vulkan_debug_names": "std.gpu.vulkan_debug_names",

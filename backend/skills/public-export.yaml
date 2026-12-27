@@ -18,10 +18,10 @@ official_perfetto:
   official_skill_role: gap_check_only
 runtime_perfetto:
   repository: https://github.com/google/perfetto
-  reported_version: v59.2
-  revision: 29152f8a351a694abdb6c67cda65084d319b808a
-  rpc_api_version: 14
-  stdlib_tree: 6efbf40e33f16491d1a03dd5fb62feb6f106adc3
+  reported_version: v60.0
+  revision: 7e86efa66417f88aac4d9d92ad495165ffbe1b42
+  rpc_api_version: 15
+  stdlib_tree: fc8bbd1ebd5a5461dfda06523f38fccbc18de16b
 sql_fragments:
   backend/skills/fragments/scene_response_marker_facts.sql:
     disposition: exported
@@ -1060,6 +1060,11 @@ skills:
     workflow: memory
     disposition: exported
     destination: references/generated/skills/android_heap_dominator_path_extract.md
+  android_memcg_intervals:
+    source: backend/skills/atomic/android_memcg_intervals.skill.yaml
+    workflow: memory
+    disposition: exported
+    destination: references/generated/skills/android_memcg_intervals.md
   android_memory_counter_summary:
     source: backend/skills/atomic/android_memory_counter_summary.skill.yaml
     workflow: memory

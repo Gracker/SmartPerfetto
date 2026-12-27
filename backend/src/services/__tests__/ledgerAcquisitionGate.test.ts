@@ -100,6 +100,23 @@ describe('assessLedgerAcquisition', () => {
     expect(row.applicability).toBe('applicable');
   });
 
+  it('records acquired metrics without inferring semantic applicability', () => {
+    const requirement: AnalysisInvestigationRequirement = {
+      ...backpressure, condition: {kind: 'semantic', description: 'Relevant to this selection.'},
+    };
+    const assess = (snapshot?: InvestigationEvidenceSnapshot) =>
+      assessLedgerAcquisition([requirement], snapshot)[0];
+    expect(assess(ledger([dequeue()]))).toMatchObject({
+      applicability: 'unknown', status: 'observed', observedMetrics: requirement.evidenceMetrics,
+    });
+    expect(assess(ledger([dequeue()], ['ledger_record_budget_exhausted']))).toMatchObject({
+      applicability: 'unknown', status: 'partial',
+    });
+    for (const snapshot of [undefined, ledger([]), ledger([{...dequeue(), status: 'partial'}])]) {
+      expect(assess(snapshot)).toMatchObject({applicability: 'unknown', status: 'unknown', observedMetrics: []});
+    }
+  });
+
   it('is unknown when the condition metric is missing', () => {
     const [row] = assessLedgerAcquisition([backpressure], ledger([dequeue()]));
     expect(row.applicability).toBe('unknown');

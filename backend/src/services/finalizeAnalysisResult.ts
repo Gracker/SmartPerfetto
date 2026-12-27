@@ -141,7 +141,11 @@ function buildInvestigationRecord(input: {
   const ledgerAcquisition = requirements.status === 'resolved' ? assessLedgerAcquisition(requirements.requirements, ledger) : [];
   const evidenceRecords = ledger?.records;
   if (!ledgerAcquisition.length && !evidenceRecords?.length) return undefined;
-  return {schemaVersion: 1, ...(ledgerAcquisition.length ? {ledgerAcquisition} : {}), binding: {...candidate,
+  // A runtime can supply its native completion as the candidate. Extra completion
+  // fields would be stripped during owner projection and invalidate the binding.
+  const {candidateRef, runId, attemptId, conclusionFingerprint} = candidate;
+  return {schemaVersion: 1, ...(ledgerAcquisition.length ? {ledgerAcquisition} : {}), binding: {
+    candidateRef, runId, attemptId, conclusionFingerprint,
     conclusionContractFingerprint: analysisDeliveryFingerprint(result.conclusionContract),
     evidenceFingerprint: input.evidenceFingerprint, requirementsFingerprint: analysisDeliveryFingerprint(requirements),
     registryFingerprint: context.strategyRegistry.registryFingerprint,

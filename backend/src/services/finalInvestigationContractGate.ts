@@ -65,13 +65,17 @@ export function assessLedgerAcquisition(
     const base = {requirementId: requirement.id, domain: requirement.domain, applicability,
       declaredMetrics, ...(condition ? {condition} : {})};
     if (!declaredMetrics.length) return {...base, status: 'not_declared' as const, observedMetrics: []};
-    if (applicability !== 'applicable') {
+    // Semantic relevance stays unknown even when a producer actually measured
+    // the declared metric. Evidence-gated rows still need their condition.
+    const semantic = requirement.condition?.kind === 'semantic';
+    if (!semantic && applicability !== 'applicable') {
       return {...base, status: applicability === 'unknown' ? 'unknown' as const : 'not_applicable' as const,
         observedMetrics: []};
     }
     if (!ledger) return {...base, status: 'unknown' as const, observedMetrics: []};
     const observedMetrics = declaredMetrics.filter(metric =>
       ledger.records.some(record => record.metricId === metric && record.status === 'observed'));
+    if (semantic && !observedMetrics.length) return {...base, status: 'unknown' as const, observedMetrics};
     const truncated = ledger.issues.includes('ledger_metric_budget_exhausted')
       || ledger.issues.includes('ledger_record_budget_exhausted');
     const status = !observedMetrics.length ? 'evidence_absent' as const

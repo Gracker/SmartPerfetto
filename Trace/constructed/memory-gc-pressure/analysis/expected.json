@@ -173,6 +173,68 @@
       "required_marker": "SmartPerfetto::CASE::memory-gc-pressure"
     },
     {
+      "id": "execute-android_memcg_intervals",
+      "type": "skill",
+      "target": "android_memcg_intervals",
+      "mode": "semantic",
+      "source_file": "backend/skills/atomic/android_memcg_intervals.skill.yaml",
+      "parameters": {
+        "process_name": "com.smartperfetto.fixture"
+      },
+      "required_steps": [
+        "memcg_capability",
+        "memory_intervals"
+      ],
+      "required_sql_steps": [
+        "memcg_capability",
+        "memory_intervals"
+      ],
+      "forced_sql_steps": [
+        "memory_intervals"
+      ],
+      "isolated_sql_probes": [],
+      "expected_condition_skips": [],
+      "semantic_step": "memory_intervals",
+      "required_columns": [
+        "level",
+        "subtree",
+        "uid",
+        "upid",
+        "process_name",
+        "track_id",
+        "start_ts",
+        "dur_ns",
+        "counter_key",
+        "value",
+        "unit",
+        "is_unlimited"
+      ],
+      "min_rows": 6,
+      "assertions": [
+        {
+          "column": "counter_key",
+          "operator": "eq",
+          "value": "high"
+        },
+        {
+          "column": "is_unlimited",
+          "operator": "eq",
+          "value": 1
+        },
+        {
+          "column": "dur_ns",
+          "operator": "eq",
+          "value": 100000000
+        },
+        {
+          "column": "level",
+          "operator": "eq",
+          "value": "process"
+        }
+      ],
+      "required_marker": "SmartPerfetto::CASE::memory-gc-pressure"
+    },
+    {
       "id": "execute-android_memory_counter_summary",
       "type": "skill",
       "target": "android_memory_counter_summary",

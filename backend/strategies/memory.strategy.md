@@ -134,6 +134,7 @@ final_report_contract:
 
 | 问题 | 优先证据 | 能证明什么 | 不能证明什么 / 下一步 |
 |------|----------|------------|------------------------|
+| 进程或 UID 是否触及内存限制 | `android_memcg_intervals`（需 `linux.cgroup`） | 按同一层级与轨道对照 current、high、max 和 events.local。无限制保留 is_unlimited，累计事件看相邻样本增量 | 不把 UID 或上级用量归给单进程，不跨层相加。采样间隔内的峰值和触发时刻未知 |
 | 当前进程为什么大 | `dumpsys meminfo`、`memory_rss_and_swap_per_process`、`memory_rss_high_watermark_per_process`、smaps | RSS/Swap/Anon/File/Watermark 趋势和大类占用 | 不能直接证明泄漏；需要 heap graph、heapprofd、dmabuf 或 smaps/mmap 归因 |
 | 几毫秒级内存尖峰 | `linux.ftrace` 的 `kmem/rss_stat`、`mm_event/mm_event_record`、LMK 事件 | 轮询 counters 可能漏掉的短时 RSS burst、reclaim/compaction/fault 压力 | 如果只有 1s process stats，峰值结论必须降级 |
 | Java/Kotlin 泄漏 | `android.java_hprof` / `heap_graph_*` / `android_heap_graph_class_summary_tree` | sample 点 reachable 对象、引用路径、dominator/retained size | 不含对象数据；不提供 allocation callstack；需要生命周期对齐才能写高置信泄漏 |

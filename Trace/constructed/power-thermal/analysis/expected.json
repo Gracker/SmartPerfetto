@@ -50,10 +50,24 @@
         "ts",
         "capacity_pct",
         "charge_uah",
+        "energy_counter_uwh",
         "voltage_uv",
         "current_ua"
       ],
-      "required_marker": "SmartPerfetto::CASE::power-thermal"
+      "required_marker": "SmartPerfetto::CASE::power-thermal",
+      "min_rows": 2,
+      "assertions": [
+        {
+          "column": "energy_counter_uwh",
+          "operator": "eq",
+          "value": 16000000
+        },
+        {
+          "column": "charge_uah",
+          "operator": "eq",
+          "value": 4000000
+        }
+      ]
     },
     {
       "id": "execute-battery_drain_attribution",

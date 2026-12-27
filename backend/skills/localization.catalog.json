@@ -7,11 +7,11 @@
     "authoredNarrativeRemainsVerbatim": true
   },
   "inventory": {
-    "skillCount": 259,
+    "skillCount": 260,
     "pipelineDefinitionCount": 35,
     "moduleExpertCount": 18,
-    "stepCount": 1413,
-    "explicitColumnCount": 5510
+    "stepCount": 1419,
+    "explicitColumnCount": 5535
   },
   "skills": {
     "ams_module": {
@@ -2241,6 +2241,131 @@
               }
             }
           },
+          "synthesizeLabels": {}
+        }
+      }
+    },
+    "android_memcg_intervals": {
+      "displayName": {
+        "zh-CN": "Android 内存控制组用量、限制与事件",
+        "en": "Android Memcg Intervals"
+      },
+      "description": {
+        "zh-CN": "按进程、UID 或顶层 cgroup 查看 linux.cgroup 记录的用量、限制和累计事件。按生命周期裁剪，不跨层累加。",
+        "en": "Inspect linux.cgroup memory usage, limits and cumulative events by process, UID or subtree. Process intervals stop at exit. Never sum nested groups."
+      },
+      "type": "atomic",
+      "steps": {
+        "__synthesize_summary__": {
+          "title": {
+            "zh-CN": "洞见摘要",
+            "en": "Insight Summary"
+          },
+          "columns": {},
+          "synthesizeLabels": {}
+        },
+        "memcg_capability": {
+          "title": {
+            "zh-CN": "内存控制组采集状态",
+            "en": "Memcg Capability"
+          },
+          "columns": {
+            "status": {
+              "label": {
+                "zh-CN": "状态",
+                "en": "Status"
+              }
+            }
+          },
+          "synthesizeLabels": {}
+        },
+        "memory_intervals": {
+          "title": {
+            "zh-CN": "内存控制组用量、限制与累计事件",
+            "en": "Memory Intervals"
+          },
+          "columns": {
+            "level": {
+              "label": {
+                "zh-CN": "层级",
+                "en": "Level"
+              }
+            },
+            "subtree": {
+              "label": {
+                "zh-CN": "子树",
+                "en": "Subtree"
+              }
+            },
+            "uid": {
+              "label": {
+                "zh-CN": "Uid",
+                "en": "UID"
+              }
+            },
+            "upid": {
+              "label": {
+                "zh-CN": "UPID",
+                "en": "UPID"
+              }
+            },
+            "process_name": {
+              "label": {
+                "zh-CN": "进程",
+                "en": "Process Name"
+              }
+            },
+            "track_id": {
+              "label": {
+                "zh-CN": "轨道 ID",
+                "en": "Track Id"
+              }
+            },
+            "start_ts": {
+              "label": {
+                "zh-CN": "起点",
+                "en": "Start Ts"
+              }
+            },
+            "dur_ns": {
+              "label": {
+                "zh-CN": "覆盖时长",
+                "en": "Dur ns"
+              }
+            },
+            "counter_key": {
+              "label": {
+                "zh-CN": "计数器",
+                "en": "Counter Key"
+              }
+            },
+            "value": {
+              "label": {
+                "zh-CN": "采样值",
+                "en": "Value"
+              }
+            },
+            "unit": {
+              "label": {
+                "zh-CN": "单位",
+                "en": "Unit"
+              }
+            },
+            "is_unlimited": {
+              "label": {
+                "zh-CN": "无限制",
+                "en": "Is Unlimited"
+              }
+            }
+          },
+          "synthesizeLabels": {}
+        },
+        "root": {
+          "title": {
+            "zh-CN": "Android 内存控制组用量、限制与事件",
+            "en": "Android Memcg Intervals"
+          },
+          "columns": {},
           "synthesizeLabels": {}
         }
       }
@@ -5381,7 +5506,7 @@
         "en": "Battery Charge Timeline"
       },
       "description": {
-        "zh-CN": "电池电量/电压/电流采样时间序列",
+        "zh-CN": "电池电量、电压、电流和剩余能量采样，未采集的值为空",
         "en": "Analyzes Battery Charge Timeline using trace metrics and supporting evidence."
       },
       "type": "atomic",
@@ -5416,6 +5541,12 @@
               "label": {
                 "zh-CN": "电荷(μAh)",
                 "en": "Charge Uah"
+              }
+            },
+            "energy_counter_uwh": {
+              "label": {
+                "zh-CN": "剩余能量(μWh)",
+                "en": "Energy Counter Uwh"
               }
             },
             "voltage_uv": {
@@ -21506,7 +21637,7 @@
       },
       "description": {
         "zh-CN": "基于 Trace 指标与证据分析GPUComputeKernel分析。",
-        "en": "Vendor-neutral GPU compute kernel timing and producer-provided launch configuration evidence"
+        "en": "Vendor-neutral GPU compute kernel timing with producer launch configuration, process-scoped logical queues and graph dependencies"
       },
       "type": "composite",
       "steps": {
@@ -21524,6 +21655,84 @@
             "en": "GPU compute data availability"
           },
           "columns": {},
+          "synthesizeLabels": {}
+        },
+        "execution_metadata": {
+          "title": {
+            "zh-CN": "ExecutionMetadata",
+            "en": "GPU Compute Execution Metadata"
+          },
+          "columns": {
+            "launch_id": {
+              "label": {
+                "zh-CN": "LaunchId",
+                "en": "Launch"
+              }
+            },
+            "slice_id": {
+              "label": {
+                "zh-CN": "SliceId",
+                "en": "Slice"
+              }
+            },
+            "upid": {
+              "label": {
+                "zh-CN": "UPID",
+                "en": "UPID"
+              }
+            },
+            "logical_queue_id": {
+              "label": {
+                "zh-CN": "LogicalQueueId",
+                "en": "Logical Queue"
+              }
+            },
+            "graph_id": {
+              "label": {
+                "zh-CN": "GraphId",
+                "en": "Graph ID"
+              }
+            },
+            "graph_name": {
+              "label": {
+                "zh-CN": "GraphName",
+                "en": "Graph"
+              }
+            },
+            "node_id": {
+              "label": {
+                "zh-CN": "NodeId",
+                "en": "Node ID"
+              }
+            },
+            "node_name": {
+              "label": {
+                "zh-CN": "NodeName",
+                "en": "Node"
+              }
+            },
+            "incoming_edges": {
+              "label": {
+                "zh-CN": "IncomingEdges",
+                "en": "Static incoming edges"
+              }
+            }
+          },
+          "synthesizeLabels": {}
+        },
+        "graph_capability": {
+          "title": {
+            "zh-CN": "GraphCapability",
+            "en": "GPU Graph and Logical Queue Support"
+          },
+          "columns": {
+            "status": {
+              "label": {
+                "zh-CN": "Status",
+                "en": "Status"
+              }
+            }
+          },
           "synthesizeLabels": {}
         },
         "kernel_summary": {
@@ -21728,6 +21937,12 @@
               "label": {
                 "zh-CN": "LaunchConfiguration",
                 "en": "Launch Configuration"
+              }
+            },
+            "execution_metadata": {
+              "label": {
+                "zh-CN": "ExecutionMetadata",
+                "en": "Execution Metadata"
               }
             },
             "limitation_contract": {

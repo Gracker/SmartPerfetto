@@ -21,6 +21,7 @@
       "android_heap_graph_summary",
       "android_job_scheduler_events",
       "android_kernel_wakelock_summary",
+      "android_memcg_intervals",
       "android_memory_counter_summary",
       "android_memory_v57_ai_diagnostics",
       "android_process_state_residency",
@@ -307,6 +308,7 @@
       "android_heap_graph_leak_candidates",
       "android_heap_graph_summary",
       "android_job_scheduler_events",
+      "android_memcg_intervals",
       "android_memory_counter_summary",
       "android_memory_v57_ai_diagnostics",
       "android_process_state_residency",
@@ -599,6 +601,7 @@
       "android_heap_graph_leak_candidates",
       "android_heap_graph_summary",
       "android_job_scheduler_events",
+      "android_memcg_intervals",
       "android_memory_counter_summary",
       "android_memory_v57_ai_diagnostics",
       "android_process_state_residency",
@@ -865,7 +868,7 @@
     ]
   },
   "sql_sources": {
-    "runtime_revision": "29152f8a351a694abdb6c67cda65084d319b808a",
+    "runtime_revision": "7e86efa66417f88aac4d9d92ad495165ffbe1b42",
     "skills": [
       {
         "target": "android_app_background_power_state",
@@ -1419,6 +1422,43 @@
         ]
       },
       {
+        "target": "android_memcg_intervals",
+        "source_file": "backend/skills/atomic/android_memcg_intervals.skill.yaml",
+        "modules": [
+          {
+            "name": "android.memory.memcg",
+            "source_path": "perfetto/src/trace_processor/perfetto_sql/stdlib/android/memory/memcg.sql"
+          }
+        ],
+        "steps": [
+          {
+            "id": "memcg_capability",
+            "sha256": "4626585f50c7e6e060e28bc7cf257ef80864f47c95012ca093043db3c773f4e1",
+            "required_columns": [
+              "status"
+            ]
+          },
+          {
+            "id": "memory_intervals",
+            "sha256": "3f0091ac505af4995468146c2f00f2ce0f8188ffaeb1f468779fad55663d9b81",
+            "required_columns": [
+              "level",
+              "subtree",
+              "uid",
+              "upid",
+              "process_name",
+              "track_id",
+              "start_ts",
+              "dur_ns",
+              "counter_key",
+              "value",
+              "unit",
+              "is_unlimited"
+            ]
+          }
+        ]
+      },
+      {
         "target": "android_memory_counter_summary",
         "source_file": "backend/skills/atomic/android_memory_counter_summary.skill.yaml",
         "modules": [],
@@ -1741,11 +1781,12 @@
         "steps": [
           {
             "id": "battery_samples",
-            "sha256": "e1ca9969fcbf608146199c092666eefe62ebc3d06d446d044b828db64c2e0daa",
+            "sha256": "7828562737ea6b8f5a1c9cd5062d2825852c4a7838f3f87a39f2c458557072f6",
             "required_columns": [
               "ts",
               "capacity_pct",
               "charge_uah",
+              "energy_counter_uwh",
               "voltage_uv",
               "current_ua"
             ]
@@ -9277,6 +9318,10 @@
           {
             "name": "prelude.after_eof.events",
             "source_path": "perfetto/src/trace_processor/perfetto_sql/stdlib/prelude/after_eof/events.sql"
+          },
+          {
+            "name": "std.gpu.graph",
+            "source_path": "perfetto/src/trace_processor/perfetto_sql/stdlib/std/gpu/graph.sql"
           }
         ],
         "steps": [
@@ -9319,6 +9364,28 @@
               "shared_mem_dynamic_bytes",
               "barriers_per_block",
               "waves_per_multiprocessor"
+            ]
+          },
+          {
+            "id": "graph_capability",
+            "sha256": "de6cfa71b2f22b7c7b9b7e6a27a05d6c94d37ef6b2722e50e903e20939e90294",
+            "required_columns": [
+              "status"
+            ]
+          },
+          {
+            "id": "execution_metadata",
+            "sha256": "b94f37f4a57597af4c18512ee5c3ce017391088147b5db7d2163e166f21460bd",
+            "required_columns": [
+              "launch_id",
+              "slice_id",
+              "upid",
+              "logical_queue_id",
+              "graph_id",
+              "graph_name",
+              "node_id",
+              "node_name",
+              "incoming_edges"
             ]
           },
           {

@@ -135,27 +135,16 @@ for BUNDLE in engine_bundle.js traceconv_bundle.js; do
     exit 1
   fi
 done
-SYNTAQLITE_ASSETS=(
-  syntaqlite-perfetto.wasm
-  syntaqlite-runtime.js
-  syntaqlite-runtime.wasm
-  syntaqlite-sqlite.wasm
-)
-SYNTAQLITE_SOURCE_PATHS=()
-for ASSET in "${SYNTAQLITE_ASSETS[@]}"; do
-  if [ -f "$VERSION_DIR/assets/$ASSET" ]; then
-    SYNTAQLITE_SOURCE_PATHS+=("$VERSION_DIR/assets/$ASSET")
-  elif [ -f "$VERSION_DIR/$ASSET" ]; then
-    SYNTAQLITE_SOURCE_PATHS+=("$VERSION_DIR/$ASSET")
-  else
+# Perfetto v60 emits the runtime and Perfetto dialect only under assets/.
+# The assistant SQL formatter also resolves these relative to the site root.
+SYNTAQLITE_ASSETS=$(node -e 'for (const f of require(process.argv[1]).syntaqliteAssets) console.log(f)' "$STATIC_ASSETS_MANIFEST")
+while IFS= read -r ASSET; do
+  if [ ! -s "$VERSION_DIR/$ASSET" ]; then
     echo "ERROR: Compiled frontend is missing Syntaqlite asset $ASSET" >&2
     exit 1
   fi
-done
+done <<< "$SYNTAQLITE_ASSETS"
 
-# Remember stale version directories. We remove them after restoring the JS
-# engine bundles because a --only-wasm-memory64 build may need to copy those
-# bundles from the previous committed version.
 STALE_DIRS=$(find "$FRONTEND_DIR" -maxdepth 1 -type d -name 'v*' ! -name "$VERSION" 2>/dev/null || true)
 if [ -n "$STALE_DIRS" ]; then
   echo "Stale version directories found:"
@@ -170,7 +159,6 @@ echo "Updating frontend/ ..."
 # Copy top-level files
 cp "$DIST_DIR/index.html"          "$FRONTEND_DIR/index.html"
 inject_smartperfetto_static_assets "$FRONTEND_DIR/index.html"
-remove_retired_static_assets "$FRONTEND_DIR"
 cp "$DIST_DIR/service_worker.js"   "$FRONTEND_DIR/service_worker.js" 2>/dev/null || true
 
 # Upstream Vite emits shared runtime assets at dist/assets/. Some bundled
@@ -195,11 +183,10 @@ rsync -a --delete \
 # public top-level copies from this exact versioned build so a refresh cannot
 # retain stale assets from an earlier Perfetto revision.
 mkdir -p "$FRONTEND_DIR/assets"
-for INDEX in "${!SYNTAQLITE_ASSETS[@]}"; do
-  cp \
-    "${SYNTAQLITE_SOURCE_PATHS[$INDEX]}" \
-    "$FRONTEND_DIR/assets/${SYNTAQLITE_ASSETS[$INDEX]}"
-done
+while IFS= read -r ASSET; do
+  cp "$VERSION_DIR/$ASSET" "$FRONTEND_DIR/$ASSET"
+done <<< "$SYNTAQLITE_ASSETS"
+remove_retired_static_assets "$FRONTEND_DIR"
 
 # Some upstream UI builds emit only the memory64 trace processor into
 # ui/dist/<version>/ while the classic wasm is left under the GN output wasm/
@@ -228,7 +215,6 @@ for TEXT_ARTIFACT in \
   "$FRONTEND_DIR/$VERSION/frontend_bundle.js" \
   "$FRONTEND_DIR/$VERSION/assets/mermaid.min.js" \
   "$FRONTEND_DIR/$VERSION/assets/syntaqlite-runtime.js" \
-  "$FRONTEND_DIR/$VERSION/syntaqlite-runtime.js" \
   "$FRONTEND_DIR/assets/syntaqlite-runtime.js"; do
   if [ -f "$TEXT_ARTIFACT" ]; then
     perl -pi -e 's/[ \t]+$//' "$TEXT_ARTIFACT"

@@ -131,7 +131,8 @@
       "capacity_percent": 80,
       "charge_counter_uah": "4000000",
       "current_ua": "-500000",
-      "voltage_uv": "4000000"
+      "voltage_uv": "4000000",
+      "energy_counter_uwh": "16000000"
     },
     {
       "type": "battery-counters",
@@ -139,7 +140,8 @@
       "capacity_percent": 79,
       "charge_counter_uah": "3999000",
       "current_ua": "-550000",
-      "voltage_uv": "3980000"
+      "voltage_uv": "3980000",
+      "energy_counter_uwh": "15996000"
     },
     {
       "type": "atrace-counter",

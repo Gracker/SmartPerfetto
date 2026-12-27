@@ -1,12 +1,12 @@
 (function() {
 	var _documentCurrentScript = typeof document !== "undefined" ? document.currentScript : null;
 	typeof document === "undefined" ? location.href : _documentCurrentScript && _documentCurrentScript.tagName.toUpperCase() === "SCRIPT" && _documentCurrentScript.src || document.baseURI;
-	//#region ../../ui/src/service_worker/service_worker.ts
+	// ../../ui/src/service_worker/service_worker.ts
 	var LOG_TAG = `ServiceWorker: `;
 	var CACHE_NAME = "ui-perfetto-dev";
 	var OPEN_TRACE_PREFIX = "/_open_trace";
 	var INDEX_TIMEOUT_MS = 3e3;
-	var INSTALL_TIMEOUT_MS = 3e4;
+	var INSTALL_TIMEOUT_MS = 6e4;
 	var postedFiles = /* @__PURE__ */ new Map();
 	var ALLOWLISTED_DOMAINS = [
 		/\.googleapis\.com$/,
@@ -197,7 +197,6 @@
 			});
 		});
 	}
-	//#endregion
 })();
 
 //# sourceMappingURL=service_worker.js.map

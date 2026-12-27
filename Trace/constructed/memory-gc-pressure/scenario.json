@@ -284,6 +284,22 @@
       "thread": "main",
       "kill_reason": 3,
       "oom_score_adj": 900
+    },
+    {
+      "type": "memcg-stats",
+      "process": "app",
+      "at_ns": "320000000",
+      "current_bytes": 100000000,
+      "high_bytes": "max",
+      "high_events": 1
+    },
+    {
+      "type": "memcg-stats",
+      "process": "app",
+      "at_ns": "420000000",
+      "current_bytes": 150000000,
+      "high_bytes": 140000000,
+      "high_events": 3
     }
   ]
 }

@@ -75,6 +75,7 @@ function fixture(options: {
   source?: SourceMode;
   report?: boolean;
   investigation?: boolean;
+  completionAsCandidate?: boolean;
   knowledgeUse?: KnowledgeUseRecord;
   scrolling?: (store: ArtifactStore) => void;
   intentUnavailable?: boolean;
@@ -107,6 +108,8 @@ function fixture(options: {
   const nativeDelivery = {entry: 'runtime_draft' as const, acceptedCandidate: candidate, outputOrigin: 'sdk_final' as const,
     completion: {...candidate, schemaVersion: 1 as const, runtimeKind: 'openai-agents-sdk' as const,
       ...(options.nativeCompletion ?? {status: 'completed' as const})}};
+  // Pi passes its native completion (an identity with extra fields) on both paths.
+  if (options.completionAsCandidate) nativeDelivery.acceptedCandidate = nativeDelivery.completion;
   const projection = options.nativeProjection || options.straySidecar
     ? finalizeOwnerSourceAwareAnalysisResultWithProjection(result, undefined, {context: nativeDelivery}) : undefined;
   const strategy: StrategyDefinition = {scene: 'general', classificationDescription: 'General analysis.',
@@ -317,6 +320,15 @@ describe('case recommendations come only from the server retrieval', () => {
 });
 
 describe('record-only investigation ledger', () => {
+  it('binds only the candidate identity when a runtime passes its completion as the candidate', async () => {
+    const {result} = await fixture({investigation: true, completionAsCandidate: true}).run();
+    const binding = result.investigationAssessment?.binding;
+    expect(binding?.conclusionFingerprint).toBe(analysisDeliveryFingerprint(result.conclusion));
+    expect(binding).not.toHaveProperty('runtimeKind');
+    expect(binding).not.toHaveProperty('status');
+    expect(result.completion?.status).toBe('completed');
+    expectOwnerSurfacesStable(result);
+  });
   it('does not alter completion, body or termination because of the investigation ledger', async () => {
     const run = fixture({investigation: true});
     const body = run.result.conclusion;

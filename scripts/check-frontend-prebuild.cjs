@@ -120,9 +120,7 @@ if (!exists(indexPath)) {
         'trace_processor_memory64.wasm',
         'traceconv.wasm',
         'stdlib_docs.json',
-        'syntaqlite-runtime.js',
-        'syntaqlite-runtime.wasm',
-        'syntaqlite-sqlite.wasm',
+        ...staticAssets.syntaqliteAssets,
       ]) {
         const requiredPath = path.join(versionDir, required);
         if (!exists(requiredPath)) {
@@ -187,15 +185,15 @@ if (!exists(indexPath)) {
             fail(`frontend bundle contains stale AndroidLockContention SQL: ${forbidden}`);
           }
         }
-        const requiredTopLevelSyntaqliteAssets = [
-          'assets/syntaqlite-perfetto.wasm',
-          'assets/syntaqlite-runtime.js',
-          'assets/syntaqlite-runtime.wasm',
-          'assets/syntaqlite-sqlite.wasm',
-        ];
+        for (const asset of staticAssets.syntaqliteAssets) {
+          const copy = path.join(frontendDir, asset);
+          if (!manifest.resources?.[asset] || (exists(copy) && sha256Resource(copy) !== manifest.resources[asset])) {
+            fail(`Syntaqlite asset does not match the versioned manifest: ${asset}`);
+          }
+        }
         const referencedAssets = [...bundleText.matchAll(/["'](assets\/syntaqlite-[^"']+)["']/g)]
           .map(match => match[1]);
-        for (const asset of [...new Set([...referencedAssets, ...requiredTopLevelSyntaqliteAssets])].sort()) {
+        for (const asset of [...new Set([...referencedAssets, ...staticAssets.syntaqliteAssets])].sort()) {
           const assetPath = path.join(frontendDir, asset);
           if (!exists(assetPath)) {
             fail(`frontend bundle references missing asset: ${path.relative(root, assetPath)}`);

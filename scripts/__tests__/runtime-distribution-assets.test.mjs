@@ -360,8 +360,9 @@ test('frontend refresh derives top-level Syntaqlite assets from the same version
     'syntaqlite-perfetto.wasm',
     'syntaqlite-runtime.js',
     'syntaqlite-runtime.wasm',
-    'syntaqlite-sqlite.wasm',
   ];
+  const retired = join(frontendAssetsDir, 'syntaqlite-sqlite.wasm');
+  writeFileSync(retired, 'stale');
   for (const asset of assets) {
     writeFileSync(join(versionAssetsDir, asset), `fresh-${asset}\n`);
     writeFileSync(join(frontendAssetsDir, asset), `stale-${asset}\n`);
@@ -378,6 +379,7 @@ test('frontend refresh derives top-level Syntaqlite assets from the same version
   });
 
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.equal(existsSync(retired), false);
   for (const asset of assets) {
     assert.equal(
       readFileSync(join(frontendAssetsDir, asset), 'utf8'),
@@ -408,7 +410,6 @@ test('frontend refresh rejects missing Syntaqlite assets before modifying the ta
   for (const asset of [
     'syntaqlite-perfetto.wasm',
     'syntaqlite-runtime.js',
-    'syntaqlite-runtime.wasm',
   ]) {
     writeFileSync(join(versionAssetsDir, asset), `fresh-${asset}\n`);
   }
@@ -426,7 +427,7 @@ test('frontend refresh rejects missing Syntaqlite assets before modifying the ta
   });
 
   assert.notEqual(result.status, 0);
-  assert.match(`${result.stdout}\n${result.stderr}`, /syntaqlite-sqlite\.wasm/);
+  assert.match(`${result.stdout}\n${result.stderr}`, /syntaqlite-runtime\.wasm/);
   assert.equal(readFileSync(join(frontendDir, 'index.html'), 'utf8'), 'preserve-index\n');
   assert.equal(
     readFileSync(join(frontendDir, 'sentinel.txt'), 'utf8'),

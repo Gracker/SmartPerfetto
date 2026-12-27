@@ -9,14 +9,14 @@
 # 时间序列。可与功耗分析配合定位"trace 区间内掉电速率"。
 
 name: battery_charge_timeline
-version: "1.0"
+version: "1.1"
 type: atomic
 category: power
 tier: B
 
 meta:
   display_name: "电池电量时间线"
-  description: "电池电量/电压/电流采样时间序列"
+  description: "电池电量、电压、电流和剩余能量采样，未采集的值为空"
   icon: "battery_charging_full"
   tags: [battery, charge, voltage, current, atomic]
 
@@ -51,6 +51,9 @@ steps:
           label: "电荷(μAh)"
           type: number
           format: compact
+        - name: energy_counter_uwh
+          label: "剩余能量(μWh)"
+          type: number
         - name: voltage_uv
           label: "电压(μV)"
           type: number
@@ -64,6 +67,7 @@ steps:
         ts,
         capacity_percent AS capacity_pct,
         charge_uah,
+        energy_counter_uwh,
         voltage_uv,
         current_ua
       FROM android_battery_charge

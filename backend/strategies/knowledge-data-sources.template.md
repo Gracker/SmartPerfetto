@@ -237,6 +237,7 @@ data_sources {
 - Perfetto data source: `linux.process_stats` — 进程内存统计
 
 **增强源:**
+- `linux.cgroup`（需设备支持 cgroup v2 和该数据源）— 在 `cgroup_config.memcg_config` 中选 `MEMCG_CURRENT`、`MEMCG_HIGH`、`MEMCG_MAX` 和 `MEMCG_EVENTS_LOCAL_HIGH`。进程归因需 `android_scope` 指定 `LEVEL_PID` 与目标 `target_cmdline`，仅有 UID 层时保留共享范围。
 - ftrace event: `vmscan/*` — 内存回收事件
 - Perfetto data source: `linux.sys_stats` — 系统级内存指标（MemFree/MemAvailable）
 
@@ -455,7 +456,7 @@ data_sources {
 
 **增强源:**
 - Perfetto data source: `gpu.counters` — GPU 性能计数器（依赖驱动支持）
-- Perfetto data source: `gpu.renderstages` — GPU 渲染阶段（Vulkan only）
+- Perfetto data source: `gpu.renderstages` — GPU 渲染阶段。计算图和逻辑队列还需生产端记录图节点与队列标识，普通 GPU 频率轨道无法推断。
 
 ### Perfetto 配置片段
 
@@ -680,6 +681,7 @@ data_sources {
 ### 常见缺失原因
 - `android.power` data source 需要单独配置
 - Power rails 数据依赖设备硬件支持（主要 Pixel 设备）
+- `energy_counter_uwh` 依赖写入能量样本的生产端（如 `linux.sysfs_power`），仅采集电流和电量百分比不保证此列有值。
 - 充电状态下 battery stats 数据可能不准确
 
 ---

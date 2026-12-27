@@ -61,7 +61,7 @@
             "enum": [
               "atrace-track-instant", "android-input-motion", "android-input-dispatch",
               "atrace-slice", "atrace-counter", "atrace-async-slice", "atrace-async-track-slice",
-              "sched-running", "sched-switch", "sched-waking", "process-stats", "battery-counters", "power-rail",
+              "sched-running", "sched-switch", "sched-waking", "process-stats", "memcg-stats", "battery-counters", "power-rail",
               "gpu-work-period", "gpu-frequency", "gpu-memory-total", "gpu-power-state", "cpu-frequency", "cpu-idle",
               "cpu-frequency-limits", "thermal-temperature", "cdev-update",
               "irq-span", "frame-timeline", "lmk-kill", "managed-heap-graph",
@@ -194,6 +194,11 @@
           "id": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "Kernel thermal zone id for thermal-temperature."},
           "cdev_type": {"type": "string", "minLength": 1, "description": "Cooling device type string; trace_processor names the counter track after it."},
           "target": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+          "current_bytes": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+          "high_bytes": {"oneOf": [{"const": "max"}, {"type": "integer", "minimum": 0, "maximum": 9007199254740991}]},
+          "high_events": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+          "graph_name": {"type": "string", "minLength": 1},
+          "logical_queue_id": {"type": "string", "pattern": "^[1-9][0-9]*$"},
           "gpu_id": {"type": "integer", "minimum": 0},
           "size_bytes": {"type": "string", "pattern": "^[0-9]+$", "description": "gpu-memory-total: GPU memory in bytes; with process, that process's share, else the device total."},
           "uid": {"type": "integer", "minimum": 0},
@@ -401,6 +406,10 @@
           {
             "if": {"properties": {"type": {"const": "managed-heap-graph"}}},
             "then": {"required": ["process", "heap_bytes_allocated", "types", "objects", "roots"]}
+          },
+          {
+            "if": {"properties": {"type": {"const": "memcg-stats"}}},
+            "then": {"required": ["process", "current_bytes", "high_bytes", "high_events"]}
           },
           {
             "if": {"properties": {"type": {"const": "gpu-compute-kernel"}}},

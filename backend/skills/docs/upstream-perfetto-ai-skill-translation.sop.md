@@ -94,8 +94,11 @@ Perfetto stdlib, trace processor, or official Perfetto AI Skill identity.
 | `android/skills` `android-profiler/workflows/system-trace-analysis` | Scene routing, evidence chain, dependency drill-down, and bounded secondary-bottleneck closure | Implemented |
 | `android/skills` IRQ/runnable-delay, RT policy, and catch-up-storm ideas | No new atomic Skill without a data-present fixture and semantic assertion | Deferred |
 
-The v60.0 reference is independent of the v59.2 runtime. The two revisions
-share the `slices.with_context` and `android.gpu.work_period` module sources.
+The v60.0 Skill reference stays pinned separately from the post-v60 runtime
+in `public-export.yaml`. The latter adds process-lifetime-clipped
+`android_memcg_intervals`, graph and queue metadata for executed GPU kernels,
+and measured battery energy in µWh. Missing modules are capability gaps.
+Static dependency counts do not establish runtime stalls.
 The memory query uses the existing counter, process and track tables. The
 portable workflow index also routes SQL drafting without a trace and recording
 advice. Device control, persistent external sessions, vendor-specific counter

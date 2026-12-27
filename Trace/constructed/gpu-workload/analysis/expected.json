@@ -114,6 +114,8 @@
         "data_check",
         "kernel_summary",
         "launch_configuration",
+        "graph_capability",
+        "execution_metadata",
         "no_compute_contract",
         "missing_launch_args_contract"
       ],
@@ -121,12 +123,15 @@
         "data_check",
         "kernel_summary",
         "launch_configuration",
+        "graph_capability",
+        "execution_metadata",
         "no_compute_contract",
         "missing_launch_args_contract"
       ],
       "forced_sql_steps": [
         "kernel_summary",
         "launch_configuration",
+        "execution_metadata",
         "no_compute_contract",
         "missing_launch_args_contract"
       ],
