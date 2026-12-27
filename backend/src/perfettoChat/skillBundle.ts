@@ -8,8 +8,11 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import path from 'node:path';
 
-export const SKILL_COMMIT = '3afbec19393b21dc2d83c4659327fd6440776ac6';
-const BUNDLE_DIGEST = 'e874fde5d71b2423cd417fa923cc03f3d0f86b65204d2c147aeb97e729196bd6';
+// Each verified tree carries its own processor lock. Keep existing installations working.
+const SKILL_COMMITS = new Map([
+  ['376383a49f2893a12a1b2eb354f3fda766eace4f31822372cd753151135a29ba', 'fd8bed2d593d0f5836c51c955cea25e646ace3ae'],
+  ['e874fde5d71b2423cd417fa923cc03f3d0f86b65204d2c147aeb97e729196bd6', '3afbec19393b21dc2d83c4659327fd6440776ac6'],
+]);
 const GENERATED = 'references/generated/';
 const RUNTIME = GENERATED + 'runtime/';
 const RESOURCE_LIMIT = 16_000;
@@ -51,9 +54,10 @@ async function collectFiles(
   }
 }
 
-let cachedBundle: {configuredRoot: string; bundle: Promise<Bundle | undefined>} | undefined;
+type VerifiedBundle = Bundle & {commit: string};
+let cachedBundle: {configuredRoot: string; bundle: Promise<VerifiedBundle | undefined>} | undefined;
 
-export function loadSkillBundle(): Promise<Bundle | undefined> {
+export function loadSkillBundle(): Promise<VerifiedBundle | undefined> {
   const configuredRoot = process.env.SMARTPERFETTO_PERFETTO_CHAT_SKILL_DIR;
   if (!configuredRoot || !path.isAbsolute(configuredRoot)) return Promise.resolve(undefined);
   if (cachedBundle?.configuredRoot === configuredRoot) return cachedBundle.bundle;
@@ -66,10 +70,11 @@ export function loadSkillBundle(): Promise<Bundle | undefined> {
       const digest = createHash('sha256').update(files.get(name)!).digest('hex');
       hash.update(`${name}\0${digest}\n`);
     }
-    if (hash.digest('hex') !== BUNDLE_DIGEST) return undefined;
+    const commit = SKILL_COMMITS.get(hash.digest('hex'));
+    if (!commit) return undefined;
     const frontmatter = files.get('SKILL.md')?.toString('utf8').match(/^---\nname: ([^\n]+)\ndescription: ([^\n]+)\n---/);
     if (!frontmatter) return undefined;
-    return {files, name: frontmatter[1], description: frontmatter[2]};
+    return {files, commit, name: frontmatter[1], description: frontmatter[2]};
   })().catch(() => undefined);
   cachedBundle = {configuredRoot, bundle};
   return bundle;
@@ -210,7 +215,19 @@ interface CatalogQuery extends CatalogEntry {
   parameters: string[];
   nullableParameters: string[];
 }
+interface Guide {id: string; reference: string; topics?: string}
+
+function readGuides(bundle: Bundle): Guide[] {
+  const index = bundle.files.get('references/workflow-index.json');
+  if (!index) return [];
+  const {workflows, guides} = JSON.parse(index.toString('utf8')) as {workflows: Guide[]; guides?: Guide[]};
+  return [...workflows, ...(guides ?? [])].filter(({reference}) =>
+    /^references\/[\w-]+\/[\w-]+\.md$/.test(reference) && bundle.files.has(reference));
+}
+
 interface SearchCatalog {
+  guides: Guide[];
+  querySql: Map<string, string>;
   queries: CatalogQuery[];
   skills: (CatalogEntry & {requiredInputs: string[]; optionalInputs: string[]})[];
 }
@@ -219,7 +236,7 @@ const searchCatalogs = new WeakMap<Bundle, SearchCatalog>();
 export function discoverPerfetto(bundle: Bundle, search: string, offset: number) {
   let catalog = searchCatalogs.get(bundle);
   if (!catalog) {
-    catalog = {queries: [], skills: []};
+    catalog = {queries: [], skills: [], guides: readGuides(bundle), querySql: new Map()};
     const index = readManifest<{skills: Record<string, string>}>(bundle, 'skill-index.json');
     const standalone: {entry: CatalogQuery; verified: boolean}[] = [];
     for (const [skillId, file] of Object.entries(index?.skills ?? {})) {
@@ -237,6 +254,7 @@ export function discoverPerfetto(bundle: Bundle, search: string, offset: number)
         const nullableParameters = parameters.filter(name => allowsNullQueryParameter(inputs.find(input => input.name === name)));
         const sqlResource = query.path && /^sql\/(?:[\w-]+\/)+[\w.-]+\.sql$/.test(query.path) &&
           bundle.files.has(GENERATED + query.path) ? GENERATED + query.path : undefined;
+        if (sqlResource) catalog.querySql.set(query.id, bundle.files.get(sqlResource)!.toString('utf8').toLowerCase());
         standalone.push({entry: {id: query.id, title, workflow: manifest.workflow, parameters, nullableParameters, sqlResource},
           verified: query.validation?.default_execution === 'verified'});
       }
@@ -247,19 +265,26 @@ export function discoverPerfetto(bundle: Bundle, search: string, offset: number)
     catalog.queries = standalone.map(item => item.entry);
     searchCatalogs.set(bundle, catalog);
   }
-  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = <T extends CatalogEntry>(entries: T[]) => entries.filter(entry => {
-    const source = [entry.id, entry.title, entry.workflow].join(' ').toLowerCase();
+  const topic = search.trim().toLowerCase();
+  const terms = topic.split(/\s+/).filter(Boolean);
+  const matches = ({id, title, workflow}: CatalogEntry) => {
+    const source = [id, title, workflow].join(' ').toLowerCase();
     return terms.every(term => source.includes(term));
-  });
-  const queries = matches(catalog.queries);
-  const skills = matches(catalog.skills);
+  };
+  // A trace label can occur only in the query body. Search for its quoted
+  // literal as a discovery hint, never as a parameter or a new SQL statement.
+  const literal = "'" + topic.replace(/'/g, "''") + "'";
+  const {querySql} = catalog;
+  const queries = catalog.queries.filter(entry => matches(entry) || querySql.get(entry.id)?.includes(literal));
+  const skills = catalog.skills.filter(matches);
+  const guides = catalog.guides.filter(({id, topics}) => matches({id, title: topics}));
   const size = 12;
   return {
     queries: queries.slice(offset, offset + size),
     skills: skills.slice(offset, offset + size),
-    ...(!queries.length && !skills.length ? {hint: 'Search with one short English topic or an empty string to browse.'} : {}),
-    nextOffset: offset + size < Math.max(queries.length, skills.length) ? offset + size : undefined,
+    guides: guides.slice(offset, offset + size).map(({id, reference}) => ({id, path: reference})),
+    ...(!queries.length && !skills.length && !guides.length ? {hint: 'Search with one short English topic or an empty string to browse.'} : {}),
+    nextOffset: offset + size < Math.max(queries.length, skills.length, guides.length) ? offset + size : undefined,
   };
 }
 

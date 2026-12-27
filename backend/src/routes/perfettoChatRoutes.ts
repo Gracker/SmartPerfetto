@@ -4,7 +4,7 @@ import {Router, type Response} from 'express';
 import {requireRequestContext} from '../middleware/auth';
 import {chatConfigured, chatProfileRevision, loadChatProfile} from '../perfettoChat/config';
 import {isSkillRunnerAvailable} from '../perfettoChat/runner';
-import {loadSkillBundle, loadSkillRuntime, SKILL_COMMIT} from '../perfettoChat/skillBundle';
+import {loadSkillBundle, loadSkillRuntime} from '../perfettoChat/skillBundle';
 import {
   beginChatTurn, ChatAdmissionError, closeChatSession, executeChatTurn, findChatSession, openChatSession, stopChatTurn,
 } from '../perfettoChat/sessions';
@@ -21,7 +21,7 @@ router.get('/capabilities', async (req, res) => {
   const bundle = profile ? await loadSkillBundle() : undefined;
   const skills = bundle && isSkillRunnerAvailable() ? await loadSkillRuntime(bundle) : undefined;
   res.set('Cache-Control', 'no-store').json({
-    version: 1, enabled, chat: !!profile, trace: !!skills, skills: bundle ? SKILL_COMMIT : undefined,
+    version: 1, enabled, chat: !!profile, trace: !!skills, skills: bundle?.commit,
     ...(profile ? {profile: {id: 'local', model: profile.model, origin: profile.endpoint.origin, revision: chatProfileRevision(profile)}} : {}),
     ...(!enabled ? {code: 'FEATURE_UNAVAILABLE'} : !profile ? {code: 'MODEL_NOT_CONFIGURED'}
       : !skills ? {code: 'SKILL_RUNTIME_UNAVAILABLE'} : {}),

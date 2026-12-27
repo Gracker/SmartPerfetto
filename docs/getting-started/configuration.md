@@ -778,7 +778,7 @@ Docker、Portable 和企业 OIDC 环境下入口不可用。
 | `SMARTPERFETTO_PERFETTO_CHAT_BASE_URL` | 支持工具调用和流式输出的 OpenAI-compatible Chat Completions API 根地址。接受 HTTPS 或 `http://127.0.0.1`。 |
 | `SMARTPERFETTO_PERFETTO_CHAT_MODEL` | 此实验固定使用的模型 ID。 |
 | `SMARTPERFETTO_PERFETTO_CHAT_API_KEY` | 此模型的服务端密钥。 |
-| `SMARTPERFETTO_PERFETTO_CHAT_SKILL_DIR` | [Perfetto-Skills 固定版本](https://github.com/Gracker/Perfetto-Skills/tree/3afbec19393b21dc2d83c4659327fd6440776ac6/skills/perfetto-performance-analysis) 中完整 `skills/perfetto-performance-analysis` 目录的绝对路径。 |
+| `SMARTPERFETTO_PERFETTO_CHAT_SKILL_DIR` | [Perfetto-Skills 固定版本](https://github.com/Gracker/Perfetto-Skills/tree/fd8bed2d593d0f5836c51c955cea25e646ace3ae/skills/perfetto-performance-analysis) 中完整 `skills/perfetto-performance-analysis` 目录的绝对路径。 |
 | `SMARTPERFETTO_PERFETTO_CHAT_PYTHON` | 本机 Python 3.11 或更新版本的可执行文件绝对路径。 |
 | `SMARTPERFETTO_PERFETTO_CHAT_PROCESSOR` | 本机 Trace Processor 的绝对路径，需匹配固定 Skills 目录中 `references/trace-processor-lock.json` 的 mac-arm64 SHA-256。 |
 
@@ -786,6 +786,8 @@ Docker、Portable 和企业 OIDC 环境下入口不可用。
 Skills 和 Processor，运行时读取已验证的本地副本。修改配置或修复依赖后重新启动。
 只有模型配置也可以普通对话。附加 Trace 需完整环境，且首版支持不超过 256 MiB、
 允许分享及下载的本地单文件。该实验有独立的模型配置、对话和会话限额。
+
+配置新版 Skill 后，不附加 Trace 也可以请助手查阅 SQL 和录制指南。例如「SPAN_JOIN 两边都按 utid 分区，还需要检查什么？」。助手可起草查询，不能执行任意 SQL。附加 Trace 后，可问「这个进程 RSS 的时间加权均值是多少？」「Compose 重组扣除子项后耗时多少？」或「GPU 工作区间内实际活跃了多久？」。是否有数据取决于录制信号。旧版 `3afbec193` 与其匹配的 Processor 仍可使用，新增查询需升级整套 Skill 和匹配的 Processor。
 
 点击侧栏的「Perfetto 对话」。已打开 Trace 时会返回 Viewer 并显示右侧页签，
 可明确附加当前 Trace，再切换本轮关注范围。未打开 Trace 时进入独立对话页。

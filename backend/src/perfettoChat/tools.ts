@@ -96,7 +96,7 @@ export function makeChatTools({bundle, getTrace, signal, authorize, onBudgetExce
     };
   }
   const tools = [tool('discover_perfetto',
-    'Find executable Perfetto Skills and standalone queries by topic, exact id, or step title. Use one short English topic or Chinese title keyword. Empty search browses. Copy a returned queries[].id to query_trace; parameters lists every binding, nullableParameters accepts null. For a workflow use skills[].id with run_perfetto_skill.',
+    'Find workflow guides, executable Perfetto Skills and standalone queries. Read guides[].path with read_perfetto_resource for methodology, SQL or recording advice. Guides are not measurements. Search by exact trace label, short English topic or Chinese title keyword. Empty search browses. Copy a returned queries[].id to query_trace; parameters lists every binding, nullableParameters accepts null. For a workflow use skills[].id with run_perfetto_skill.',
     {search: {type: 'string'}, offset: {type: 'integer', minimum: 0}}, ['search'],
     async ({search, offset = 0}) => {
       if (typeof search !== 'string' || search.length > 100 || !validOffset(offset)) throw new Error('INVALID_RESOURCE_REQUEST');
@@ -167,9 +167,17 @@ export function makeChatTools({bundle, getTrace, signal, authorize, onBudgetExce
         for (const item of evidence) {
           if (!item.queryId || !item.rows || item.status !== 'observed') continue;
           for (const [rowIndex, row] of item.rows.entries()) {
-            if (references >= 24 || (item.timelineIntervals?.length ?? 0) >= 3) break;
             const interval = observedTraceInterval(row, trace.probe.bounds);
             if (!interval) continue;
+            if (references >= 24 || (item.timelineIntervals?.length ?? 0) >= 3) {
+              // Keep offsets with unlinked rows so paging budgets account for
+              // them without adding Viewer links or overwriting native columns.
+              const {startSecondsFromTraceStart, endSecondsFromTraceStart} = interval;
+              if (!('traceRelativeTime' in row)) {
+                item.rows[rowIndex] = {...row, traceRelativeTime: {startSecondsFromTraceStart, endSecondsFromTraceStart}};
+              }
+              continue;
+            }
             references++;
             (item.timelineIntervals ??= []).push({rowIndex, ...interval});
             onReference({referenceId: randomUUID(), toolCallId, traceId: trace.id,

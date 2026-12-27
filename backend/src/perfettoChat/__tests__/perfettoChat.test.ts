@@ -117,6 +117,67 @@ describe('Perfetto chat contracts', () => {
     expect(() => parseSelection({...input, endNs: '9223372036854775808'}, 'trace-a')).toThrow('INVALID_SELECTION');
   });
 
+  it('discovers indexed guides without enabling trace access or counting prose as native evidence', async () => {
+    const path = 'references/evidence/sql-guardrails.md';
+    const workflow = 'references/workflows/frameworks-games.md';
+    const files = new Map([
+      [path, Buffer.from('SPAN_JOIN input check')],
+      [workflow, Buffer.from('Compose phases')],
+      ['references/workflow-index.json', Buffer.from(JSON.stringify({
+        workflows: [{id: 'frameworks-games', reference: workflow, topics: 'Compose 重组'}],
+        guides: [
+          {id: 'perfetto-sql', reference: path, topics: 'SPAN_JOIN 调试'},
+          {id: 'missing', reference: 'references/evidence/missing.md'},
+          {id: 'invalid', reference: 'scripts/other.md'},
+        ],
+      }))],
+      ['scripts/other.md', Buffer.from('not a resource')],
+    ]);
+    const bundle = {name: 'fixture', description: 'fixture', files};
+    const signal = new AbortController().signal;
+    const onResults = jest.fn();
+    const tools = makeChatTools({
+      bundle, signal, authorize: async () => {}, onBudgetExceeded: jest.fn(),
+      onTool: jest.fn(), onResults, onReference: jest.fn(),
+    });
+    expect(tools.map(t => t.name)).toEqual(['discover_perfetto', 'read_perfetto_resource']);
+    const [discover, read] = tools;
+    const context = {} as Parameters<typeof discover.execute>[4];
+    const result = await discover.execute('lookup', {search: 'SPAN_JOIN 调试'}, signal, undefined, context);
+    expect(result.details).toEqual({});
+    const part = result.content[0];
+    if (part.type !== 'text') throw new Error('expected guide catalog');
+    const catalog = JSON.parse(part.text);
+    expect(catalog).toEqual({queries: [], skills: [], guides: [{id: 'perfetto-sql', path}]});
+    const doc = await read.execute('guide', {path: catalog.guides[0].path}, signal, undefined, context);
+    expect(doc.details).toEqual({skillDocument: true});
+    expect(doc.content[0]).toMatchObject({text: expect.stringContaining('SPAN_JOIN input check')});
+    expect(onResults).not.toHaveBeenCalled();
+    expect(discoverPerfetto(bundle, '重组', 0).guides).toEqual([{id: 'frameworks-games', path: workflow}]);
+    expect(discoverPerfetto(bundle, '', 0).guides).toHaveLength(2);
+    expect(discoverPerfetto(bundle, '', 1).guides).toEqual([{id: 'perfetto-sql', path}]);
+  });
+
+  it('finds a standalone query by a recorded signal in its SQL without returning SQL or dependent steps', () => {
+    const root = 'references/generated/runtime/';
+    const path = 'sql/example/measurement.sql';
+    const files = new Map([
+      [root + 'skill-index.json', Buffer.from(JSON.stringify({skills: {example: 'skills/example.json'}}))],
+      [root + 'skills/example.json', Buffer.from(JSON.stringify({runtime_status: 'executable'}))],
+      [root + 'queries/example.json', Buffer.from(JSON.stringify({queries: [
+        {id: 'example/time', path}, {id: 'example/dependent', path, template: {result_dependencies: ['input']}},
+      ]}))],
+      ['references/generated/' + path, Buffer.from("SELECT name FROM slice WHERE name IN ('Compose:recompose', 'mem.rss')")],
+    ]);
+    const bundle = {name: 'fixture', description: 'fixture', files};
+    for (const signal of ['compose:RECOMPOSE', 'mem.rss']) {
+      const result = discoverPerfetto(bundle, signal, 0);
+      expect(result.queries.map(q => q.id)).toEqual(['example/time']);
+      expect(JSON.stringify(result)).not.toContain('SELECT');
+    }
+    expect(discoverPerfetto(bundle, 'mem.rs', 0).queries).toEqual([]);
+  });
+
   it('discovers exact query IDs and sends only declared scalar parameters', () => {
     const root = 'references/generated/runtime/';
     const files = new Map<string, Buffer>();
@@ -256,10 +317,20 @@ describe('Perfetto chat contracts', () => {
       expect(references[1]).toMatchObject({label: queryId, ...interval});
       // Non-locatable rows can precede valid intervals in a native result.
       native.mockResolvedValueOnce({queryId, status: 'observed', rows: [
-        ...invalid, {dur: '0'}, row, row, row, row,
+        ...invalid, {dur: '0'}, row, row, row,
+        {start_ts: '40918196364722', end_ts: '40918196364725'}, ...invalid, ...large,
       ]});
       const later = await invoke('query_trace', {id: queryId});
-      expect(later.timelineIntervals.map((ref: {rowIndex: number}) => ref.rowIndex)).toEqual([3, 4, 5]);
+      const retained = later.evidence[0];
+      expect(retained.timelineIntervals.map((ref: {rowIndex: number}) => ref.rowIndex)).toEqual([3, 4, 5]);
+      const unlinked = await invoke('read_perfetto_result', {resultId: later.resultId, evidenceIndex: 0, rowOffset: 6});
+      expect(unlinked.rows[0]).toEqual({
+        start_ts: '40918196364722', end_ts: '40918196364725',
+        traceRelativeTime: {startSecondsFromTraceStart: '0.000000001', endSecondsFromTraceStart: '0.000000004'},
+      });
+      expect(retained.rows[6]).toEqual(unlinked.rows[0]);
+      expect(unlinked.rows.slice(1, 3)).toEqual(invalid);
+      expect(unlinked.timelineIntervals).toEqual([]);
       expect(references).toHaveLength(5);
       const queryTool = tools.find(tool => tool.name === 'query_trace')!;
       const metadata = async (result: unknown) => {

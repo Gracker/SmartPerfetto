@@ -912,7 +912,7 @@ enterprise OIDC deployments.
 | `SMARTPERFETTO_PERFETTO_CHAT_BASE_URL` | OpenAI-compatible Chat Completions API base URL, with streaming and tool calling support. HTTPS and `http://127.0.0.1` are accepted. |
 | `SMARTPERFETTO_PERFETTO_CHAT_MODEL` | Model ID used by this experiment. |
 | `SMARTPERFETTO_PERFETTO_CHAT_API_KEY` | Server-side API key for the model. |
-| `SMARTPERFETTO_PERFETTO_CHAT_SKILL_DIR` | Absolute path to the complete `skills/perfetto-performance-analysis` directory from the [pinned Perfetto-Skills revision](https://github.com/Gracker/Perfetto-Skills/tree/3afbec19393b21dc2d83c4659327fd6440776ac6/skills/perfetto-performance-analysis). |
+| `SMARTPERFETTO_PERFETTO_CHAT_SKILL_DIR` | Absolute path to the complete `skills/perfetto-performance-analysis` directory from the [pinned Perfetto-Skills revision](https://github.com/Gracker/Perfetto-Skills/tree/fd8bed2d593d0f5836c51c955cea25e646ace3ae/skills/perfetto-performance-analysis). |
 | `SMARTPERFETTO_PERFETTO_CHAT_PYTHON` | Absolute path to a local Python 3.11 or newer executable. |
 | `SMARTPERFETTO_PERFETTO_CHAT_PROCESSOR` | Absolute path to a local Trace Processor matching the mac-arm64 SHA-256 in the pinned Skill’s `references/trace-processor-lock.json`. |
 
@@ -922,6 +922,13 @@ copy. Restart after repairing prerequisites or changing configuration. General c
 requires the model configuration. Trace attachment requires the full runtime and a shareable,
 downloadable local single-file trace up to 256 MiB. The experiment has independent model
 configuration, conversations, and session limits.
+
+With the current Skill, you can ask about SQL or recording without attaching a trace.
+For example, “Both SPAN_JOIN inputs are partitioned by utid. What else must I check?”
+Chat can draft SQL and only executes catalogued queries on an attached trace.
+Ask about time-weighted process RSS, Compose recomposition self time or GPU active time
+when the recording includes those signals. The previous `3afbec193` bundle still works
+with its matching Processor. Install the new bundle and matching Processor for the new queries.
 
 Select Perfetto Chat in the sidebar. With a trace open, it returns to the Viewer and opens
 the side panel, where you can attach the trace and choose a focus for the next question.
