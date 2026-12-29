@@ -1,0 +1,20 @@
+scripts:
+  setup: |
+    bash -e <<'SETUP'
+    source scripts/node-env.sh
+    smartperfetto_ensure_node "$PWD"
+    if ! npm ls --depth=0 --include=dev >/dev/null 2>&1; then
+      npm ci --include=dev --prefer-offline --no-audit --no-fund
+    fi
+    smartperfetto_ensure_backend_deps "$PWD"
+    SETUP
+setupAgentStartupPolicy: wait-for-setup
+
+worktree:
+  # npm already shares its user cache. Installs and packaging replace local directories.
+  sharedDirectories: []
+
+defaultTabs:
+  - title: Agent
+  - title: Git status
+    command: git status -sb
