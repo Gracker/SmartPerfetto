@@ -185,7 +185,7 @@
     "@anthropic-ai/vertex-sdk": "^0.22.0",
     "@aws-sdk/credential-provider-ini": "^3.973.27",
     "@aws-sdk/credential-provider-node": "^3.972.94",
-    "@earendil-works/pi-agent-core": "1.8.0",
+    "@earendil-works/pi-agent-core": "1.10.0",
     "@earendil-works/pi-ai": "1.8.0",
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@openai/agents": "^0.13.0",
