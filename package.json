@@ -61,7 +61,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
-    "ajv": "^8.17.1",
+    "ajv": "^8.21.0",
     "js-yaml": "^5.5.1",
     "knip": "^6.45.1",
     "protobufjs": "^8.8.1"
